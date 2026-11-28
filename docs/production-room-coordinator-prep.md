@@ -71,5 +71,5 @@ Never restore a pre-migration D1 snapshot over a database containing newer
 transactions unless a separately approved reconciliation proves that no
 post-backup user data would be lost.
 
-Keep this configuration file unpublished until the separate Production
-release approval is granted.
+Keep this configuration file undeployed and unmerged until the separate
+Production release approval is granted.
