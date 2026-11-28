@@ -1,0 +1,35 @@
+# Production-only Room Coordinator configuration.
+# This file is intentionally NOT deployed by Mission 7-A.
+# Do not run Wrangler migrations or deploy until Backup/Restore and migration
+# rehearsal have passed and a separate Production-release approval is recorded.
+
+name = "dabernaz-room-coordinator-production"
+main = "src/index.js"
+compatibility_date = "2026-11-17"
+workers_dev = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dabernaz-db"
+database_id = "ca8c0797-b0d1-462d-93bc-e4f77a209354"
+migrations_dir = "../../migrations"
+migrations_table = "d1_migrations"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomCoordinator"
+
+# This creates a separate Production Durable Object namespace on deployment.
+# It must never be applied while this preparation mission is still in progress.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomCoordinator"]
+
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
