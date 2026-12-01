@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -10,7 +9,9 @@ const config = "workers/room-coordinator/wrangler.ci.toml";
 const database = "dabernaz-local-ci";
 const port = Number(process.env.ROOM_COORDINATOR_PORT || 8790);
 const baseUrl = `http://127.0.0.1:${port}`;
-const persist = await mkdtemp(path.join(tmpdir(), "dabernaz-room-do-"));
+const artifactsRoot = path.join(root, "test-artifacts");
+await mkdir(artifactsRoot, { recursive: true });
+const persist = await mkdtemp(path.join(artifactsRoot, "dabernaz-room-do-"));
 const tempSql = path.join(persist, "seed.sql");
 let worker = null;
 let workerLog = "";
@@ -218,7 +219,7 @@ async function applyLocalMigrationsAndSeed() {
       "--yes", "--file", migration]);
   }
   const seed = [
-    ...Array.from({ length: 27 }, (_, index) => {
+    ...Array.from({ length: 32 }, (_, index) => {
       const id = 910001 + index;
       const n = index + 1;
       return `INSERT INTO users(id,username,password_hash,balance,bingo_coins,created_at,email,member_id,games_played,wins,points) VALUES(${id},'ci-room-user-${n}','test-only-not-a-real-credential',1000000,500,'2026-11-17T00:00:00.000Z','room-user-${n}@example.invalid','CIROOM${n}',0,0,0);`;
@@ -228,8 +229,8 @@ async function applyLocalMigrationsAndSeed() {
   await writeFile(tempSql, seed, "utf8");
   wrangler(["d1", "execute", database, "--config", config, "--local", "--persist-to", persist,
     "--yes", "--file", tempSql]);
-  const users = one("SELECT COUNT(*) AS count FROM users WHERE id BETWEEN 910001 AND 910027");
-  assert.equal(Number(users.count), 27, "Twenty-seven isolated synthetic test users must be seeded");
+  const users = one("SELECT COUNT(*) AS count FROM users WHERE id BETWEEN 910001 AND 910032");
+  assert.equal(Number(users.count), 32, "Thirty-two isolated synthetic test users must be seeded");
   const schema = one("SELECT MAX(version) AS version FROM schema_migrations");
   assert.equal(Number(schema.version), 4, "All four versioned D1 migrations must be applied locally");
 }
@@ -533,5 +534,5 @@ try {
   process.exitCode = 1;
 } finally {
   await stopWorker();
-  await rm(persist, { recursive: true, force: true });
+  console.log("Local D1 and Durable Object persistence preserved at: " + persist);
 }
