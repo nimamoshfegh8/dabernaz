@@ -1,0 +1,95 @@
+name: Mission 7-C local Room Coordinator smoke
+
+on:
+  push:
+    branches:
+      - test/mission-7c-financial-recovery
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mission-7c-local-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  local-smoke:
+    name: Local-only D1 and Room Coordinator smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "1"
+      WRANGLER_SEND_METRICS: "false"
+      NO_COLOR: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Prepare run evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_dir="test-artifacts/mission-7c-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$run_dir"
+          printf '%s\n' "$(git rev-parse HEAD)" > "$run_dir/HEAD.txt"
+          git status --short --branch > "$run_dir/GIT-STATUS.txt"
+          printf '%s\n' "NOT_INSTALLED_YET" > "$run_dir/WRANGLER-VERSION.txt"
+          : > "$run_dir/smoke.log"
+          printf 'MISSION7C_RUN_DIR=%s\n' "$run_dir" >> "$GITHUB_ENV"
+
+      - name: Install dependencies and run local-only checks
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          (
+            set -euo pipefail
+
+            npm ci
+            npm install --no-save --package-lock=false wrangler@4.169.1
+
+            version="$(node -p "require('./node_modules/wrangler/package.json').version")"
+            {
+              printf 'Installed package version: %s\n' "$version"
+              ./node_modules/.bin/wrangler --version
+            } > "$MISSION7C_RUN_DIR/WRANGLER-VERSION.txt" 2>&1
+            test "$version" = "4.169.1"
+
+            # Force npx to use the already-installed local binary only.
+            export PATH="$GITHUB_WORKSPACE/node_modules/.bin:$PATH"
+            export npm_config_offline=true
+
+            npm run check
+            node --check scripts/room-coordinator-smoke.mjs
+            node scripts/room-coordinator-smoke.mjs
+          ) 2>&1 | tee "$MISSION7C_RUN_DIR/smoke.log"
+          status=${PIPESTATUS[0]}
+          printf '%s\n' "$status" > "$MISSION7C_RUN_DIR/EXIT-CODE.txt"
+          exit "$status"
+
+      - name: Finalize evidence checksums
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d "$MISSION7C_RUN_DIR" ]; then
+            find "$MISSION7C_RUN_DIR" -type f ! -name SHA256SUMS.txt -print0 \
+              | sort -z \
+              | xargs -0 -r sha256sum > "$MISSION7C_RUN_DIR/SHA256SUMS.txt"
+          fi
+
+      - name: Upload run evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mission-7c-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MISSION7C_RUN_DIR }}
+          if-no-files-found: error
+          retention-days: 30

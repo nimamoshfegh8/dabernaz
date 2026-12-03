@@ -632,9 +632,33 @@ export class RoomCoordinator extends DurableObject {
       }
 
       if (playerCount === 1) {
+        const solePlayer = await this.env.DB.prepare(
+          "SELECT user_id FROM room_round_players WHERE round_id=? LIMIT 1"
+        ).bind(roundId).first();
+
         const purchases = await this.env.DB.prepare(
           "SELECT id,user_id,amount FROM room_purchases WHERE round_id=? ORDER BY created_at,id"
         ).bind(roundId).all();
+
+        // Fail closed: a player without a purchase is inconsistent data,
+        // not a successfully refundable single-player round.
+        if (!purchases.results?.length) {
+          throw new Error(
+            "Refund integrity violation: single-player round has no purchases: " + roundId
+          );
+        }
+
+        if (
+          !solePlayer ||
+          purchases.results.some(
+            (purchase) => Number(purchase.user_id) !== Number(solePlayer.user_id)
+          )
+        ) {
+          throw new Error(
+            "Refund integrity violation: single-player round purchase belongs to a non-player: " + roundId
+          );
+        }
+
         const statements = [
           this.env.DB.prepare(
             "UPDATE room_rounds SET status='refund_pending' WHERE id=? AND status='registration_open' AND registration_deadline<=?"
@@ -666,11 +690,16 @@ export class RoomCoordinator extends DurableObject {
         statements.push(
           this.env.DB.prepare(
             "UPDATE room_rounds SET status='refunded',finished_at=? WHERE id=? AND status='refund_pending' " +
-            "AND (SELECT COUNT(*) FROM room_refunds WHERE round_id=?)=(SELECT COUNT(*) FROM room_purchases WHERE round_id=?)"
+            "AND EXISTS (SELECT 1 FROM room_purchases WHERE round_id=?) " +
+            "AND NOT EXISTS (" +
+            "SELECT 1 FROM room_purchases p LEFT JOIN room_refunds r ON r.purchase_id=p.id " +
+            "WHERE p.round_id=? AND (" +
+            "r.id IS NULL OR r.round_id<>p.round_id OR r.user_id<>p.user_id OR r.amount<>p.amount" +
+            "))"
           ).bind(now, roundId, roundId, roundId),
           this.env.DB.prepare(
             "INSERT INTO room_outbox(event_id,room_id,round_id,event_type,payload_json,status,attempts,next_attempt_at,created_at) " +
-            "SELECT ?,room_id,id,'round.refunded',?,'pending',0,?,? FROM room_rounds WHERE id=? AND status='refunded' " +
+            "SELECT ?,room_id,id,'round.refunded',?,'pending',0,?,? FROM room_rounds WHERE id=? AND status='refunded' AND changes()=1 " +
             "ON CONFLICT(event_id) DO NOTHING"
           ).bind(token(), JSON.stringify({ playerCount: 1 }), now, now, roundId),
         );
@@ -838,9 +867,11 @@ export class RoomCoordinator extends DurableObject {
       statements.push(
         this.env.DB.prepare(
           "INSERT INTO room_outbox(event_id,room_id,round_id,event_type,payload_json,status,attempts,next_attempt_at,created_at) " +
-          "SELECT ?,room_id,id,'round.completed',?,'pending',0,?,? FROM room_rounds WHERE id=? AND status='completed' " +
+          "SELECT ?,room_id,id,'round.completed',?,'pending',0,?,? FROM room_rounds " +
+          "WHERE id=? AND status='completed' " +
+          "AND NOT EXISTS (SELECT 1 FROM room_outbox WHERE round_id=? AND event_type='round.completed') " +
           "ON CONFLICT(event_id) DO NOTHING"
-        ).bind(token(), JSON.stringify({ lineWinners, fullWinners, gross, commission }), now, now, round.id),
+        ).bind(token(), JSON.stringify({ lineWinners, fullWinners, gross, commission }), now, now, round.id, round.id),
       );
     }
 
@@ -851,36 +882,73 @@ export class RoomCoordinator extends DurableObject {
   }
 
   async drainOutbox(roomId, now) {
+    // An expired twentieth claim is terminal. Do not execute it again.
+    await this.env.DB.prepare(
+      "UPDATE room_outbox SET status='dead_letter',lease_until=NULL," +
+      "last_error=COALESCE(last_error,'Maximum Outbox attempts exhausted') " +
+      "WHERE room_id=? AND attempts>=? AND next_attempt_at<=? AND " +
+      "(status='pending' OR (status='processing' AND COALESCE(lease_until,0)<=?))"
+    ).bind(roomId, OUTBOX_MAX_ATTEMPTS, now, now).run();
+
     const rows = await this.env.DB.prepare(
-      "SELECT id,event_type,round_id,attempts FROM room_outbox WHERE room_id=? " +
+      "SELECT id,attempts FROM room_outbox WHERE room_id=? " +
+      "AND attempts<? AND next_attempt_at<=? " +
       "AND (status='pending' OR (status='processing' AND COALESCE(lease_until,0)<=?)) " +
-      "AND next_attempt_at<=? ORDER BY id ASC LIMIT 50"
-    ).bind(roomId, now, now).all();
+      "ORDER BY id ASC LIMIT 50"
+    ).bind(roomId, OUTBOX_MAX_ATTEMPTS, now, now).all();
 
     for (const event of rows.results || []) {
-      const attempts = Number(event.attempts) + 1;
-      await this.env.DB.prepare(
-        "UPDATE room_outbox SET status='processing',attempts=?,lease_until=? WHERE id=? " +
-        "AND (status='pending' OR (status='processing' AND COALESCE(lease_until,0)<=?))"
-      ).bind(attempts, now + OUTBOX_LEASE_MS, event.id, now).run();
+      const previousAttempts = Number(event.attempts);
+      const attempts = previousAttempts + 1;
+      const leaseUntil = now + OUTBOX_LEASE_MS;
+
+      // Compare-and-set: only one claimant may advance this generation.
+      const claim = await this.env.DB.prepare(
+        "UPDATE room_outbox SET status='processing',attempts=attempts+1,lease_until=? " +
+        "WHERE id=? AND attempts=? AND attempts<? AND next_attempt_at<=? AND " +
+        "(status='pending' OR (status='processing' AND COALESCE(lease_until,0)<=?))"
+      ).bind(
+        leaseUntil,
+        event.id,
+        previousAttempts,
+        OUTBOX_MAX_ATTEMPTS,
+        now,
+        now,
+      ).run();
+
+      if (Number(claim?.meta?.changes || 0) !== 1) {
+        continue;
+      }
 
       try {
-        // The coordinator's durable state is D1. Acknowledgement means the
-        // event has been observed and the per-room alarm has been reconciled.
+        // Acknowledgement means the event was observed and the
+        // per-room alarm was reconciled. It is not external delivery.
         await this.scheduleNextAlarm(roomId);
+
+        // Only the exact claim generation may acknowledge this event.
         await this.env.DB.prepare(
-          "UPDATE room_outbox SET status='delivered',lease_until=NULL,last_error=NULL,delivered_at=? WHERE id=? AND status='processing'"
-        ).bind(now, event.id).run();
+          "UPDATE room_outbox SET status='delivered',lease_until=NULL," +
+          "last_error=NULL,delivered_at=? " +
+          "WHERE id=? AND status='processing' AND attempts=? AND lease_until=?"
+        ).bind(now, event.id, attempts, leaseUntil).run();
       } catch (error) {
         const dead = attempts >= OUTBOX_MAX_ATTEMPTS;
-        const delay = Math.min(60_000 * (2 ** Math.min(attempts, 6)), 60 * 60 * 1000);
+        const delay = Math.min(
+          60_000 * (2 ** Math.min(attempts, 6)),
+          60 * 60 * 1000,
+        );
+
+        // A stale claimant must not overwrite a newer claim.
         await this.env.DB.prepare(
-          "UPDATE room_outbox SET status=?,lease_until=NULL,next_attempt_at=?,last_error=? WHERE id=? AND status='processing'"
+          "UPDATE room_outbox SET status=?,lease_until=NULL,next_attempt_at=?,last_error=? " +
+          "WHERE id=? AND status='processing' AND attempts=? AND lease_until=?"
         ).bind(
           dead ? "dead_letter" : "pending",
           now + delay,
           String(error?.message || error).slice(0, 300),
           event.id,
+          attempts,
+          leaseUntil,
         ).run();
       }
     }
