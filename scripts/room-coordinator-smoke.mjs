@@ -611,8 +611,9 @@ async function main() {
   assert.equal(new Set(firstPlaying.allPlayerCards.map((card) => card.playerName)).size, 2,
     "The active room view must include cards belonging to both participating players");
 
-  // Inject a deterministic D1 card/round state so line evaluation is not timing-dependent.
-  // The first row contains five called numbers; the other ten card values remain uncalled.
+  // Inject the failure trigger before changing any card/round data. A Durable
+  // Object alarm may run between D1 statements; pre-installing the trigger means
+  // an alarm cannot commit a prize during the fault-injection window.
   const forcedLine = [1, 10, 20, 30, 40];
   const forcedCard = [
     [1, 10, 20, 30, 40, null, null, null, null],
@@ -620,27 +621,6 @@ async function main() {
     [null, 12, null, 32, 42, 53, 63, null, null],
   ];
   const forcedCardSql = JSON.stringify(forcedCard).replace(/'/g, "''");
-  query(
-    "UPDATE room_cards SET card_json='" + forcedCardSql + "' " +
-    "WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)"
-  );
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_cards WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)").count), 6,
-    "The deterministic fault fixture must cover all six purchased cards");
-  for (const cardRow of query("SELECT card_json FROM room_cards WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)")) {
-    assert.deepEqual(JSON.parse(cardRow.card_json), forcedCard,
-      "The database must contain the exact deterministic line-winning card before fault injection");
-  }
-  query(
-    "UPDATE room_rounds SET called_numbers_json='[1,10,20,30,40]',line_winners_json='[]'," +
-    "full_winners_json='[]',line_prize_paid=0,full_prize_paid=0,site_commission=0,next_draw_at=0 " +
-    "WHERE id='" + firstRoundId + "' AND status='playing'"
-  );
-  const prizeBaseline = one(
-    "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
-  );
-  assert.equal(prizeBaseline.called_numbers_json, JSON.stringify(forcedLine));
-  assert.deepEqual(JSON.parse(prizeBaseline.line_winners_json), [],
-    "Prize fault injection must begin before any recorded line winners");
   const prizeBalancesBeforeFault = [
     Number(one("SELECT balance FROM users WHERE id=910023").balance),
     Number(one("SELECT balance FROM users WHERE id=910024").balance),
@@ -650,9 +630,30 @@ async function main() {
     "WHEN NEW.round_id='" + firstRoundId + "' AND NEW.prize_type='line' " +
     "BEGIN SELECT RAISE(ABORT,'ci_room_prize_fault'); END"
   );
-  query("UPDATE room_rounds SET next_draw_at=0 WHERE id='" + firstRoundId + "' AND status='playing'");
+  let prizeBaseline;
   let prizeFault;
   try {
+    query(
+      "UPDATE room_cards SET card_json='" + forcedCardSql + "' " +
+      "WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)"
+    );
+    assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_cards WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)").count), 6,
+      "The deterministic fault fixture must cover all six purchased cards");
+    for (const cardRow of query("SELECT card_json FROM room_cards WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)")) {
+      assert.deepEqual(JSON.parse(cardRow.card_json), forcedCard,
+        "The database must contain the exact deterministic line-winning card before fault injection");
+    }
+    query(
+      "UPDATE room_rounds SET called_numbers_json='[1,10,20,30,40]',line_winners_json='[]'," +
+      "full_winners_json='[]',line_prize_paid=0,full_prize_paid=0,site_commission=0,next_draw_at=0 " +
+      "WHERE id='" + firstRoundId + "' AND status='playing'"
+    );
+    prizeBaseline = one(
+      "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
+    );
+    assert.equal(prizeBaseline.called_numbers_json, JSON.stringify(forcedLine));
+    assert.deepEqual(JSON.parse(prizeBaseline.line_winners_json), [],
+      "Prize fault injection must begin before any recorded line winners");
     prizeFault = await requestRoom("room5000", { method: "POST", action: "reconcile" });
   } finally {
     query("DROP TRIGGER IF EXISTS ci_fail_room_prize");
