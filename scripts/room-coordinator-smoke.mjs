@@ -458,7 +458,7 @@ async function main() {
   assert.equal(Number(first.data.purchase.amount), 25_000);
   assert.equal(first.data.room.myCards.length, 5);
   first.data.room.myCards.forEach(assertValidCard);
-  const firstRoundId = String(first.data.purchase.roundId);
+
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE type='room_entry' AND round_id='" + firstRoundId + "'").count), 1,
     "The purchase transaction must reference its exact round");
 
