@@ -621,10 +621,7 @@ async function main() {
     [null, 12, null, 32, 42, 53, 63, null, null],
   ];
   const forcedCardSql = JSON.stringify(forcedCard).replace(/'/g, "''");
-  const prizeBalancesBeforeFault = [
-    Number(one("SELECT balance FROM users WHERE id=910023").balance),
-    Number(one("SELECT balance FROM users WHERE id=910024").balance),
-  ];
+  let prizeBalancesBeforeFault;
   query(
     "CREATE TRIGGER ci_fail_room_prize BEFORE INSERT ON room_payouts " +
     "WHEN NEW.round_id='" + firstRoundId + "' AND NEW.prize_type='line' " +
@@ -633,6 +630,18 @@ async function main() {
   let prizeBaseline;
   let prizeFault;
   try {
+    const preexistingPrizeState = one(
+      "SELECT line_winners_json FROM room_rounds WHERE id='" + firstRoundId + "'"
+    );
+    assert.deepEqual(JSON.parse(preexistingPrizeState.line_winners_json), [],
+      "The prize fault fixture must start before any natural line winner is paid");
+    assert.equal(Number(one(
+      "SELECT COUNT(*) AS count FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'"
+    ).count), 0, "The prize fault fixture must start before any line payout exists");
+    prizeBalancesBeforeFault = [
+      Number(one("SELECT balance FROM users WHERE id=910023").balance),
+      Number(one("SELECT balance FROM users WHERE id=910024").balance),
+    ];
     query(
       "UPDATE room_cards SET card_json='" + forcedCardSql + "' " +
       "WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)"
