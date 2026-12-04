@@ -552,36 +552,36 @@ async function main() {
   assert.equal(new Set(firstPlaying.allPlayerCards.map((card) => card.playerName)).size, 2,
     "The active room view must include cards belonging to both participating players");
 
-  // Force a deterministic completed line from five numbers already drawn.
-  const fiveDrawSnapshot = await waitForSnapshot(
-    "room5000", 910023,
-    (room) => room.status === "playing" && room.allCalledNumbers.length >= 5,
-    20_000
-  );
-  assert.ok(fiveDrawSnapshot.allCalledNumbers.length >= 5);
-  const prizeBaseline = one(
-    "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
-  );
-  assert.equal(JSON.parse(prizeBaseline.line_winners_json).length, 0,
-    "Prize fault injection must precede any naturally detected line winner");
-  const alreadyCalled = JSON.parse(prizeBaseline.called_numbers_json);
-  const alreadyCalledSet = new Set(alreadyCalled);
-  const forcedLine = alreadyCalled.slice(0, 5);
-  const forcedLineSet = new Set(forcedLine);
-  const untouchedNumbers = Array.from({ length: 90 }, (_, index) => index + 1)
-    .filter((number) => !alreadyCalledSet.has(number) && !forcedLineSet.has(number))
-    .slice(0, 10);
-  assert.equal(untouchedNumbers.length, 10);
+  // Inject a deterministic D1 card/round state so line evaluation is not timing-dependent.
+  // The first row contains five called numbers; the other ten card values remain uncalled.
+  const forcedLine = [1, 10, 20, 30, 40];
   const forcedCard = [
-    [...forcedLine, null, null, null, null],
-    [...untouchedNumbers.slice(0, 5), null, null, null, null],
-    [...untouchedNumbers.slice(5, 10), null, null, null, null],
+    [1, 10, 20, 30, 40, null, null, null, null],
+    [3, null, 22, null, null, 52, null, 72, 82],
+    [null, 12, null, 32, 42, 53, 63, null, null],
   ];
   const forcedCardSql = JSON.stringify(forcedCard).replace(/'/g, "''");
   query(
     "UPDATE room_cards SET card_json='" + forcedCardSql + "' " +
     "WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)"
   );
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_cards WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)").count), 6,
+    "The deterministic fault fixture must cover all six purchased cards");
+  for (const cardRow of query("SELECT card_json FROM room_cards WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)")) {
+    assert.deepEqual(JSON.parse(cardRow.card_json), forcedCard,
+      "The database must contain the exact deterministic line-winning card before fault injection");
+  }
+  query(
+    "UPDATE room_rounds SET called_numbers_json='[1,10,20,30,40]',line_winners_json='[]'," +
+    "full_winners_json='[]',line_prize_paid=0,full_prize_paid=0,site_commission=0,next_draw_at=0 " +
+    "WHERE id='" + firstRoundId + "' AND status='playing'"
+  );
+  const prizeBaseline = one(
+    "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
+  );
+  assert.equal(prizeBaseline.called_numbers_json, JSON.stringify(forcedLine));
+  assert.deepEqual(JSON.parse(prizeBaseline.line_winners_json), [],
+    "Prize fault injection must begin before any recorded line winners");
   const prizeBalancesBeforeFault = [
     Number(one("SELECT balance FROM users WHERE id=910023").balance),
     Number(one("SELECT balance FROM users WHERE id=910024").balance),
