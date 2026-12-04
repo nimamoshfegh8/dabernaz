@@ -401,6 +401,16 @@ async function main() {
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'").count), rollbackBefore.transactions + 2);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'").count), rollbackBefore.ledger + 2);
 
+  const secondIntentPurchaseCount = Number(one(
+    "SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + rollbackUserId + " AND room_id='room20000'"
+  ).count);
+  const secondIntentEntryCount = Number(one(
+    "SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'"
+  ).count);
+  const secondIntentLedger = one(
+    "SELECT COUNT(*) AS count,SUM(amount) AS total FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'"
+  );
+
   const secondIntentReplay = await requestRoom("room20000", {
     method: "POST", action: "join", userId: rollbackUserId, idempotencyKey: secondIntentKey,
     body: { cardsCount: 1, purchaseConfirmed: true },
@@ -408,7 +418,21 @@ async function main() {
   assert.equal(secondIntentReplay.status, 200);
   assert.equal(secondIntentReplay.data.purchase.replayed, true,
     "The second distinct idempotency key must replay only its own purchase");
-  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance), secondIntentBefore - 20_000);
+  assert.equal(secondIntentReplay.data.purchase.id, secondIntent.data.purchase.id,
+    "A repeated idempotency key must return the original purchase ID");
+  assert.equal(secondIntentReplay.data.purchase.roundId, secondIntent.data.purchase.roundId);
+  assert.equal(Number(one(
+    "SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + rollbackUserId + " AND room_id='room20000'"
+  ).count), secondIntentPurchaseCount, "A replay must not insert a second purchase row");
+  assert.equal(Number(one(
+    "SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'"
+  ).count), secondIntentEntryCount, "A replay must not debit the wallet a second time");
+  const secondIntentLedgerAfterReplay = one(
+    "SELECT COUNT(*) AS count,SUM(amount) AS total FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'"
+  );
+  assert.equal(Number(secondIntentLedgerAfterReplay.count), Number(secondIntentLedger.count));
+  assert.equal(Number(secondIntentLedgerAfterReplay.total), Number(secondIntentLedger.total),
+    "A replay must not append another room_purchase ledger entry");
 
   // Exactly 20 distinct accounts may join one round. Account 21 must be
   // rejected without a debit or a purchase row.
