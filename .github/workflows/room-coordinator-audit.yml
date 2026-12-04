@@ -5,6 +5,7 @@ on:
     branches:
       - test/playwright-audit
       - release/dabernaz-hardening
+      - security/mission-dependency-audit
   pull_request:
     branches:
       - main
@@ -41,7 +42,16 @@ jobs:
         run: npm ci
 
       - name: Install Wrangler v4 for local-only Cloudflare emulation
-        run: npm install --no-save --package-lock=false wrangler@4.168.0
+        run: |
+          npm install --no-save --package-lock=false wrangler@4.171.0
+          test "$(node -p "require('./node_modules/wrangler/package.json').version")" = "4.171.0"
+          mkdir -p test-artifacts
+          if npm audit --json > test-artifacts/room-coordinator-npm-audit.json; then
+            echo "npm audit completed without command-level findings."
+          else
+            echo "npm audit returned non-zero; severity gate will inspect its JSON report."
+          fi
+          node scripts/dependency-audit-gate.mjs test-artifacts/room-coordinator-npm-audit.json
 
       - name: Set up PHP CLI for isolated fallback tests
         uses: shivammathur/setup-php@v2
@@ -161,7 +171,14 @@ jobs:
       - name: Install project dependencies and local Wrangler
         run: |
           npm ci
-          npm install --no-save --package-lock=false wrangler@4.168.0
+          npm install --no-save --package-lock=false wrangler@4.171.0
+          test "$(node -p "require('./node_modules/wrangler/package.json').version")" = "4.171.0"
+          if npm audit --json > "$RUNNER_TEMP/dabernaz-pages-npm-audit.json"; then
+            echo "npm audit completed without command-level findings."
+          else
+            echo "npm audit returned non-zero; severity gate will inspect its JSON report."
+          fi
+          node scripts/dependency-audit-gate.mjs "$RUNNER_TEMP/dabernaz-pages-npm-audit.json"
 
       - name: Set up PHP CLI for fallback guard
         uses: shivammathur/setup-php@v2
@@ -258,6 +275,7 @@ jobs:
             ${{ runner.temp }}/dabernaz-pages-health.json
             ${{ runner.temp }}/dabernaz-pages-api.log
             ${{ runner.temp }}/dabernaz-room-worker.log
+            ${{ runner.temp }}/dabernaz-pages-npm-audit.json
           if-no-files-found: warn
           retention-days: 14
 

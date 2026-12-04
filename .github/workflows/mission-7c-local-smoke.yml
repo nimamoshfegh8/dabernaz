@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/mission-7c-financial-recovery
+      - security/mission-dependency-audit
 
 permissions:
   contents: read
@@ -53,14 +54,20 @@ jobs:
             set -euo pipefail
 
             npm ci
-            npm install --no-save --package-lock=false wrangler@4.169.1
+            npm install --no-save --package-lock=false wrangler@4.171.0
 
             version="$(node -p "require('./node_modules/wrangler/package.json').version")"
             {
               printf 'Installed package version: %s\n' "$version"
               ./node_modules/.bin/wrangler --version
             } > "$MISSION7C_RUN_DIR/WRANGLER-VERSION.txt" 2>&1
-            test "$version" = "4.169.1"
+            test "$version" = "4.171.0"
+            if npm audit --json > "$MISSION7C_RUN_DIR/npm-audit.json"; then
+              echo "npm audit completed without command-level findings."
+            else
+              echo "npm audit returned non-zero; severity gate will inspect its JSON report."
+            fi
+            node scripts/dependency-audit-gate.mjs "$MISSION7C_RUN_DIR/npm-audit.json"
 
             # Force npx to use the already-installed local binary only.
             export PATH="$GITHUB_WORKSPACE/node_modules/.bin:$PATH"

@@ -267,8 +267,95 @@ async function main() {
   });
   assert.equal(noIdentity.status, 401);
 
+  // Insufficient balance must be a strict no-op across every financial and room table.
+  const insufficientUserId = 910030;
+  query("UPDATE users SET balance=9999 WHERE id=" + insufficientUserId);
+  const insufficientBefore = {
+    balance: Number(one("SELECT balance FROM users WHERE id=" + insufficientUserId).balance),
+    rounds: Number(one("SELECT COUNT(*) AS count FROM room_rounds WHERE room_id='room10000'").count),
+    purchases: Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + insufficientUserId).count),
+    players: Number(one("SELECT COUNT(*) AS count FROM room_round_players WHERE user_id=" + insufficientUserId).count),
+    cards: Number(one("SELECT COUNT(*) AS count FROM room_cards WHERE user_id=" + insufficientUserId).count),
+    transactions: Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + insufficientUserId + " AND type='room_entry'").count),
+    ledger: Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + insufficientUserId + " AND operation='room_purchase'").count),
+    outbox: Number(one("SELECT COUNT(*) AS count FROM room_outbox WHERE room_id='room10000' AND event_type='room.purchase.created'").count),
+  };
+  const insufficientResponse = await requestRoom("room10000", {
+    method: "POST", action: "join", userId: insufficientUserId,
+    idempotencyKey: "insufficient-balance-room-entry-0001",
+    body: { cardsCount: 1, purchaseConfirmed: true },
+  });
+  assert.equal(insufficientResponse.status, 409, "Insufficient balance must return HTTP 409");
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + insufficientUserId).balance), insufficientBefore.balance);
+  for (const [label, sql, before] of [
+    ["rounds", "SELECT COUNT(*) AS count FROM room_rounds WHERE room_id='room10000'", insufficientBefore.rounds],
+    ["purchases", "SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + insufficientUserId, insufficientBefore.purchases],
+    ["players", "SELECT COUNT(*) AS count FROM room_round_players WHERE user_id=" + insufficientUserId, insufficientBefore.players],
+    ["cards", "SELECT COUNT(*) AS count FROM room_cards WHERE user_id=" + insufficientUserId, insufficientBefore.cards],
+    ["entry transactions", "SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + insufficientUserId + " AND type='room_entry'", insufficientBefore.transactions],
+    ["purchase ledger", "SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + insufficientUserId + " AND operation='room_purchase'", insufficientBefore.ledger],
+    ["purchase outbox", "SELECT COUNT(*) AS count FROM room_outbox WHERE room_id='room10000' AND event_type='room.purchase.created'", insufficientBefore.outbox],
+  ]) {
+    assert.equal(Number(one(sql).count), before, "Insufficient balance must not write " + label);
+  }
+
+  // Inject a late room_entry insert failure. D1.batch must roll back the debit,
+  // round, purchase, player, cards, ledger, and outbox as one atomic unit.
+  const rollbackUserId = 910028;
+  const rollbackKey = "room-entry-trigger-rollback-0001";
+  const rollbackBefore = {
+    balance: Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance),
+    rounds: Number(one("SELECT COUNT(*) AS count FROM room_rounds WHERE room_id='room20000'").count),
+    purchases: Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + rollbackUserId).count),
+    players: Number(one("SELECT COUNT(*) AS count FROM room_round_players WHERE user_id=" + rollbackUserId).count),
+    cards: Number(one("SELECT COUNT(*) AS count FROM room_cards WHERE user_id=" + rollbackUserId).count),
+    transactions: Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'").count),
+    ledger: Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'").count),
+    outbox: Number(one("SELECT COUNT(*) AS count FROM room_outbox WHERE room_id='room20000' AND event_type='room.purchase.created'").count),
+  };
+  query(
+    "CREATE TRIGGER ci_fail_room_entry BEFORE INSERT ON transactions " +
+    "WHEN NEW.type='room_entry' AND NEW.user_id=" + rollbackUserId + " " +
+    "BEGIN SELECT RAISE(ABORT,'ci_room_entry_fault'); END"
+  );
+  let entryFault;
+  try {
+    entryFault = await requestRoom("room20000", {
+      method: "POST", action: "join", userId: rollbackUserId, idempotencyKey: rollbackKey,
+      body: { cardsCount: 1, purchaseConfirmed: true },
+    });
+  } finally {
+    query("DROP TRIGGER IF EXISTS ci_fail_room_entry");
+  }
+  assert.equal(entryFault.status, 500, "Injected room_entry failure must surface as HTTP 500");
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance), rollbackBefore.balance,
+    "The failed atomic purchase must restore the exact original balance");
+  for (const [label, sql, before] of [
+    ["rounds", "SELECT COUNT(*) AS count FROM room_rounds WHERE room_id='room20000'", rollbackBefore.rounds],
+    ["purchases", "SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + rollbackUserId, rollbackBefore.purchases],
+    ["players", "SELECT COUNT(*) AS count FROM room_round_players WHERE user_id=" + rollbackUserId, rollbackBefore.players],
+    ["cards", "SELECT COUNT(*) AS count FROM room_cards WHERE user_id=" + rollbackUserId, rollbackBefore.cards],
+    ["entry transactions", "SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'", rollbackBefore.transactions],
+    ["purchase ledger", "SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'", rollbackBefore.ledger],
+    ["purchase outbox", "SELECT COUNT(*) AS count FROM room_outbox WHERE room_id='room20000' AND event_type='room.purchase.created'", rollbackBefore.outbox],
+  ]) {
+    assert.equal(Number(one(sql).count), before, "D1 rollback must remove failed " + label);
+  }
+
+  // After removing the trigger, the exact same idempotency key must be retryable.
+  const rollbackRetry = await requestRoom("room20000", {
+    method: "POST", action: "join", userId: rollbackUserId, idempotencyKey: rollbackKey,
+    body: { cardsCount: 1, purchaseConfirmed: true },
+  });
+  assert.equal(rollbackRetry.status, 200, JSON.stringify(rollbackRetry.data));
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance), rollbackBefore.balance - 20_000);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + rollbackUserId + " AND idempotency_key='" + rollbackKey + "'").count), 1);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'").count), rollbackBefore.transactions + 1);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'").count), rollbackBefore.ledger + 1);
+
   // Exactly 20 distinct accounts may join one round. Account 21 must be
   // rejected without a debit or a purchase row.
+
   for (let index = 1; index <= 20; index += 1) {
     const response = await requestRoom("room50000", {
       method: "POST", action: "join", userId: 910000 + index,
@@ -312,14 +399,35 @@ async function main() {
   assert.equal(single.status, 200, JSON.stringify(single.data));
   assert.equal(Number(single.data.purchase.amount), 20_000, "Server price must override a forged client amount");
   assert.equal(Number(single.data.room.playerCount), 1);
-  await waitForSnapshot("room10000", soloUserId, (room) => room.currentRoundStatus === "refunded", 30_000);
-
   const soloPurchaseId = String(single.data.purchase.id);
+  const soloRoundId = String(one("SELECT round_id FROM room_purchases WHERE id='" + soloPurchaseId + "'").round_id);
   assert.match(soloPurchaseId, /^[a-f0-9]{32}$/i, "Worker must return a safe purchase ID");
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const reconcile = await requestRoom("room10000", { method: "POST", action: "reconcile" });
-    assert.equal(reconcile.status, 200, "Repeated reconcile must be accepted without replaying money");
+
+  // Inject a refund database failure and prove that the entire batch rolls back.
+  query(
+    "CREATE TRIGGER ci_fail_room_refund BEFORE INSERT ON room_refunds " +
+    "WHEN NEW.round_id='" + soloRoundId + "' " +
+    "BEGIN SELECT RAISE(ABORT,'ci_room_refund_fault'); END"
+  );
+  query("UPDATE room_rounds SET registration_deadline=0 WHERE id='" + soloRoundId + "' AND status='registration_open'");
+  let refundFault;
+  try {
+    refundFault = await requestRoom("room10000", { method: "POST", action: "reconcile" });
+  } finally {
+    query("DROP TRIGGER IF EXISTS ci_fail_room_refund");
   }
+  assert.equal(refundFault.status, 500, "Injected refund failure must surface as HTTP 500");
+  assert.equal(String(one("SELECT status FROM room_rounds WHERE id='" + soloRoundId + "'").status), "registration_open");
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + soloUserId).balance), singleBefore - 20_000);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_refunds WHERE purchase_id='" + soloPurchaseId + "'").count), 0);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + soloUserId + " AND type='room_refund' AND round_id='" + soloRoundId + "'").count), 0);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + soloUserId + " AND operation='room_refund' AND reference_id='" + soloPurchaseId + "'").count), 0);
+
+  const refundRepairs = await Promise.all(Array.from({ length: 10 }, () =>
+    requestRoom("room10000", { method: "POST", action: "reconcile" })
+  ));
+  assert.deepEqual(refundRepairs.map((item) => item.status), Array(10).fill(200));
+  await waitForSnapshot("room10000", soloUserId, (room) => room.currentRoundStatus === "refunded", 10_000);
 
   const singleBalance = Number(one("SELECT balance FROM users WHERE id=" + soloUserId).balance);
   assert.equal(singleBalance, singleBefore, "Single-player refund must restore the exact original balance");
@@ -331,7 +439,7 @@ async function main() {
     "The solo account must own exactly one matching room purchase");
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + soloUserId + " AND operation='room_refund' AND reference_type='room_purchase' AND reference_id='" + soloPurchaseId + "'").count), 1,
     "Exactly one append-only refund ledger entry must exist");
-  const soloRoundId = String(one("SELECT round_id FROM room_purchases WHERE id='" + soloPurchaseId + "'").round_id);
+  assert.equal(String(one("SELECT status FROM room_rounds WHERE id='" + soloRoundId + "'").status), "refunded");
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + soloUserId + " AND type='room_refund' AND round_id='" + soloRoundId + "'").count), 1,
     "The refund transaction must reference its exact round");
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + soloUserId + " AND type='room_refund' AND amount=20000 AND description=(SELECT 'بازپرداخت کامل دور تک‌نفره ' || round_id FROM room_refunds WHERE purchase_id='" + soloPurchaseId + "')").count), 1,
@@ -415,6 +523,78 @@ async function main() {
   assert.equal(firstPlaying.allPlayerCards.length, 6, "All six purchased cards must be visible to a player in the active round");
   assert.equal(new Set(firstPlaying.allPlayerCards.map((card) => card.playerName)).size, 2,
     "The active room view must include cards belonging to both participating players");
+
+  // Force a deterministic completed line from five numbers already drawn.
+  const fiveDrawSnapshot = await waitForSnapshot(
+    "room5000", 910023,
+    (room) => room.status === "playing" && room.allCalledNumbers.length >= 5,
+    20_000
+  );
+  assert.ok(fiveDrawSnapshot.allCalledNumbers.length >= 5);
+  const firstRoundId = String(first.data.purchase.roundId);
+  const prizeBaseline = one(
+    "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
+  );
+  assert.equal(JSON.parse(prizeBaseline.line_winners_json).length, 0,
+    "Prize fault injection must precede any naturally detected line winner");
+  const alreadyCalled = JSON.parse(prizeBaseline.called_numbers_json);
+  const alreadyCalledSet = new Set(alreadyCalled);
+  const forcedLine = alreadyCalled.slice(0, 5);
+  const forcedLineSet = new Set(forcedLine);
+  const untouchedNumbers = Array.from({ length: 90 }, (_, index) => index + 1)
+    .filter((number) => !alreadyCalledSet.has(number) && !forcedLineSet.has(number))
+    .slice(0, 10);
+  assert.equal(untouchedNumbers.length, 10);
+  const forcedCard = [
+    [...forcedLine, null, null, null, null],
+    [...untouchedNumbers.slice(0, 5), null, null, null, null],
+    [...untouchedNumbers.slice(5, 10), null, null, null, null],
+  ];
+  const forcedCardSql = JSON.stringify(forcedCard).replace(/'/g, "''");
+  query(
+    "UPDATE room_cards SET card_json='" + forcedCardSql + "' " +
+    "WHERE round_id='" + firstRoundId + "' AND user_id IN (910023,910024)"
+  );
+  const prizeBalancesBeforeFault = [
+    Number(one("SELECT balance FROM users WHERE id=910023").balance),
+    Number(one("SELECT balance FROM users WHERE id=910024").balance),
+  ];
+  query(
+    "CREATE TRIGGER ci_fail_room_prize BEFORE INSERT ON room_payouts " +
+    "WHEN NEW.round_id='" + firstRoundId + "' AND NEW.prize_type='line' " +
+    "BEGIN SELECT RAISE(ABORT,'ci_room_prize_fault'); END"
+  );
+  query("UPDATE room_rounds SET next_draw_at=0 WHERE id='" + firstRoundId + "' AND status='playing'");
+  let prizeFault;
+  try {
+    prizeFault = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+  } finally {
+    query("DROP TRIGGER IF EXISTS ci_fail_room_prize");
+  }
+  assert.equal(prizeFault.status, 500, "Injected prize insert failure must surface as HTTP 500");
+  const afterPrizeFault = one(
+    "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
+  );
+  assert.equal(afterPrizeFault.called_numbers_json, prizeBaseline.called_numbers_json);
+  assert.equal(afterPrizeFault.line_winners_json, prizeBaseline.line_winners_json);
+  assert.equal(Number(afterPrizeFault.line_prize_paid), Number(prizeBaseline.line_prize_paid));
+  assert.deepEqual([
+    Number(one("SELECT balance FROM users WHERE id=910023").balance),
+    Number(one("SELECT balance FROM users WHERE id=910024").balance),
+  ], prizeBalancesBeforeFault);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'").count), 0);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE type='room_prize' AND round_id='" + firstRoundId + "'").count), 0);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_prize' AND reference_type='room_round_line' AND reference_id='" + firstRoundId + "'").count), 0);
+
+  const prizeRecovery = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+  assert.equal(prizeRecovery.status, 200, JSON.stringify(prizeRecovery.data));
+  const recoveredLineWinners = JSON.parse(one("SELECT line_winners_json FROM room_rounds WHERE id='" + firstRoundId + "'").line_winners_json);
+  assert.deepEqual(recoveredLineWinners.map((winner) => Number(winner.userId)).sort((a, b) => a - b), [910023, 910024]);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'").count), 2);
+  assert.equal(Number(one("SELECT SUM(amount) AS total FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'").total), 3_000);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_prize' AND reference_type='room_round_line' AND reference_id='" + firstRoundId + "'").count), 2);
+
+
   const nextA = await requestRoom("room5000", {
     method: "POST", action: "join", userId: 910026, idempotencyKey: "future-round-player-a-0001",
     body: { cardsCount: 1, purchaseConfirmed: true },
@@ -449,6 +629,7 @@ async function main() {
     "The game must resume from durable state after the Worker restarts");
 
   const round1Id = queued.roundId;
+  assert.equal(round1Id, firstRoundId, "Queued round identity must match the injected prize round");
   const completed = await waitForSnapshot("room5000", 910026,
     (room) => (room.recentSessions || []).some((session) => session.roundId === round1Id), 75_000);
   const round1 = one("SELECT id,status,gross_revenue,line_prize_paid,full_prize_paid,site_commission,called_numbers_json,line_winners_json,full_winners_json FROM room_rounds WHERE room_id='room5000' AND sequence=1");
@@ -479,6 +660,53 @@ async function main() {
   const payoutTransactionCount = Number(one("SELECT COUNT(*) AS count FROM transactions WHERE type='room_prize' AND round_id='" + round1.id + "'").count);
   assert.equal(payoutTransactionCount, payoutCount, "Every prize payout must have exactly one round-linked transaction");
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_outbox WHERE round_id='" + round1.id + "' AND event_type='round.completed'").count), 1);
+
+  // Exercise all durable outbox states and lease recovery against local D1 only.
+  const outboxNow = Date.now();
+  query(
+    "INSERT INTO room_outbox(event_id,room_id,round_id,event_type,payload_json,status,attempts,next_attempt_at,created_at) " +
+    "VALUES('ci-outbox-pending-001','room5000','" + round1Id + "','ci.test.pending','{}','pending',0,0," + outboxNow + ")"
+  );
+  assert.equal(String(one("SELECT status FROM room_outbox WHERE event_id='ci-outbox-pending-001'").status), "pending");
+  const pendingOutboxDrain = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+  assert.equal(pendingOutboxDrain.status, 200);
+  const pendingOutboxDone = one("SELECT status,attempts,lease_until,delivered_at FROM room_outbox WHERE event_id='ci-outbox-pending-001'");
+  assert.equal(String(pendingOutboxDone.status), "delivered");
+  assert.equal(Number(pendingOutboxDone.attempts), 1);
+  assert.equal(pendingOutboxDone.lease_until, null);
+  assert.ok(Number(pendingOutboxDone.delivered_at) > 0);
+
+  query(
+    "INSERT INTO room_outbox(event_id,room_id,round_id,event_type,payload_json,status,attempts,next_attempt_at,lease_until,created_at) " +
+    "VALUES('ci-outbox-processing-001','room5000','" + round1Id + "','ci.test.processing','{}','processing',1,0," + (Date.now() + 60_000) + "," + Date.now() + ")"
+  );
+  const protectedLeaseDrain = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+  assert.equal(protectedLeaseDrain.status, 200);
+  const protectedLease = one("SELECT status,attempts FROM room_outbox WHERE event_id='ci-outbox-processing-001'");
+  assert.equal(String(protectedLease.status), "processing");
+  assert.equal(Number(protectedLease.attempts), 1);
+  query("UPDATE room_outbox SET lease_until=0,next_attempt_at=0 WHERE event_id='ci-outbox-processing-001'");
+  const expiredLeaseDrain = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+  assert.equal(expiredLeaseDrain.status, 200);
+  const recoveredLease = one("SELECT status,attempts,lease_until,delivered_at FROM room_outbox WHERE event_id='ci-outbox-processing-001'");
+  assert.equal(String(recoveredLease.status), "delivered");
+  assert.equal(Number(recoveredLease.attempts), 2);
+  assert.equal(recoveredLease.lease_until, null);
+  assert.ok(Number(recoveredLease.delivered_at) > 0);
+
+  query(
+    "INSERT INTO room_outbox(event_id,room_id,round_id,event_type,payload_json,status,attempts,next_attempt_at,created_at) " +
+    "VALUES('ci-outbox-dead-letter-001','room5000','" + round1Id + "','ci.test.dead-letter','{}','pending',20,0," + Date.now() + ")"
+  );
+  const deadLetterDrain = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+  assert.equal(deadLetterDrain.status, 200);
+  const deadLetter = one("SELECT status,attempts,lease_until FROM room_outbox WHERE event_id='ci-outbox-dead-letter-001'");
+  assert.equal(String(deadLetter.status), "dead_letter");
+  assert.equal(Number(deadLetter.attempts), 20);
+  assert.equal(deadLetter.lease_until, null);
+  const deadLetterRetry = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+  assert.equal(deadLetterRetry.status, 200);
+  assert.equal(String(one("SELECT status FROM room_outbox WHERE event_id='ci-outbox-dead-letter-001'").status), "dead_letter");
   assert.equal(completed.status, "playing", "A queued round must start after the current round completes");
   assert.equal(completed.joined, true);
 
@@ -496,6 +724,15 @@ async function main() {
     updateBlocked = true;
   }
   assert.equal(updateBlocked, true, "Financial ledger UPDATE must be rejected by the database trigger");
+  let deleteBlocked = false;
+  try {
+    query("DELETE FROM financial_ledger WHERE id='" + String(ledgerRow.id).replace(/'/g, "''") + "'");
+  } catch {
+    deleteBlocked = true;
+  }
+  assert.equal(deleteBlocked, true, "Financial ledger DELETE must be rejected by the database trigger");
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE id='" + String(ledgerRow.id).replace(/'/g, "''") + "'").count), 1,
+    "A rejected ledger DELETE must not remove the original financial record");
 
   const unlinkedRoomTransactions = Number(one(
     "SELECT COUNT(*) AS count FROM transactions WHERE type IN ('room_entry','room_refund','room_prize') AND round_id IS NULL"
@@ -521,7 +758,7 @@ async function main() {
     assert.equal(Number(one(sql).count), 0, "No orphaned " + label + " may exist");
   }
 
-  console.log("Room coordinator integration checks passed: live health, GET read-only, server pricing, invalid six-card rejection, one-time refund, idempotent/concurrent purchases, 20-player capacity, five-card cap, simultaneous winners, exact payout splits, round-linked transactions, foreign-key enforcement, and no orphaned room records.");
+  console.log("Room coordinator integration checks passed: live health, GET read-only, insufficient-balance no-op, atomic room_entry rollback and same-key retry, invalid six-card rejection, injected refund rollback and 10-way reconciliation recovery, one-time refund, idempotent/concurrent purchases, 20-player capacity, five-card cap, injected prize rollback and recovery, simultaneous winners, exact 10/75/15 payout splits, round-linked transactions, ledger UPDATE/DELETE protection, outbox pending/processing/delivered/dead_letter and lease recovery, foreign-key enforcement, and no orphaned room records.");
 }
 
 try {
