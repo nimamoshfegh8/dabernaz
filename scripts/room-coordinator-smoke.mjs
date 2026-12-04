@@ -375,6 +375,16 @@ async function main() {
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'").count), rollbackBefore.transactions + 1);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'").count), rollbackBefore.ledger + 1);
 
+  // Add a second synthetic player before testing a second intent. This keeps the
+  // room eligible to proceed instead of allowing the one-player auto-refund timer
+  // to make the wallet balance change during an idempotency replay assertion.
+  const idempotencyAnchor = await requestRoom("room20000", {
+    method: "POST", action: "join", userId: 910029,
+    idempotencyKey: "room-entry-idempotency-anchor-0001",
+    body: { cardsCount: 1, purchaseConfirmed: true },
+  });
+  assert.equal(idempotencyAnchor.status, 200, JSON.stringify(idempotencyAnchor.data));
+
   // A different idempotency key is a new intent, not a replay of the prior purchase.
   const secondIntentBefore = Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance);
   const secondIntentKey = "room-entry-distinct-key-0001";
@@ -383,6 +393,8 @@ async function main() {
     body: { cardsCount: 1, purchaseConfirmed: true },
   });
   assert.equal(secondIntent.status, 200, JSON.stringify(secondIntent.data));
+  assert.equal(secondIntent.data.purchase.roundId, idempotencyAnchor.data.purchase.roundId,
+    "The distinct-key purchase must join the same two-player round as the anchor");
   assert.notEqual(secondIntent.data.purchase.replayed, true);
   assert.equal(Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance), secondIntentBefore - 20_000);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + rollbackUserId + " AND room_id='room20000'").count), 2);
