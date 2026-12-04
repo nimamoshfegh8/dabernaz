@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -9,6 +9,28 @@ const config = "workers/room-coordinator/wrangler.ci.toml";
 const database = "dabernaz-local-ci";
 const port = Number(process.env.ROOM_COORDINATOR_PORT || 8790);
 const baseUrl = `http://127.0.0.1:${port}`;
+
+// Guard the production financial/game constants and the explicit short CI-only
+// timer overrides. The Worker allows shortened clocks only in diagnostic mode.
+const workerImplementation = await readFile(path.join(root, "workers/room-coordinator/src/index.js"), "utf8");
+const ciWorkerConfig = await readFile(config, "utf8");
+for (const [label, pattern] of [
+  ["150-second production registration window", /const REGISTRATION_WINDOW_MS = 150_000;/],
+  ["minimum of two players", /const MIN_PLAYERS = 2;/],
+  ["maximum of five cards per player", /const MAX_CARDS_PER_PLAYER = 5;/],
+  ["capacity of twenty players", /const MAX_PLAYERS_PER_ROUND = 20;/],
+  ["30-second Outbox lease", /const OUTBOX_LEASE_MS = 30_000;/],
+  ["twenty maximum Outbox attempts", /const OUTBOX_MAX_ATTEMPTS = 20;/],
+]) {
+  assert.match(workerImplementation, pattern, "Worker policy mismatch: " + label);
+}
+assert.match(ciWorkerConfig, /DABERNAZ_TEST_DIAGNOSTICS = "1"/,
+  "Shortened timers must be explicitly restricted to test diagnostics");
+const ciRegistrationWindow = Number(
+  /DABERNAZ_TEST_REGISTRATION_WINDOW_MS = "([0-9]+)"/.exec(ciWorkerConfig)?.[1]
+);
+assert.equal(ciRegistrationWindow, 15_000,
+  "CI registration window must be 15 seconds while production default remains 150 seconds");
 const artifactsRoot = path.join(root, "test-artifacts");
 await mkdir(artifactsRoot, { recursive: true });
 const persist = await mkdtemp(path.join(artifactsRoot, "dabernaz-room-do-"));
