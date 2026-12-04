@@ -481,6 +481,11 @@ async function main() {
   assert.equal(first.data.room.myCards.length, 5);
   first.data.room.myCards.forEach(assertValidCard);
   const firstRoundId = String(first.data.purchase.roundId);
+  const firstRoundWindow = one(
+    "SELECT registration_deadline-registration_started_at AS duration_ms FROM room_rounds WHERE id='" + firstRoundId + "'"
+  );
+  assert.equal(Number(firstRoundWindow.duration_ms), ciRegistrationWindow,
+    "The local Worker must use the exact diagnostic registration window configured for the CI-only smoke");
 
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE type='room_entry' AND round_id='" + firstRoundId + "'").count), 1,
     "The purchase transaction must reference its exact round");
