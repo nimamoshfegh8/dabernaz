@@ -375,6 +375,29 @@ async function main() {
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'").count), rollbackBefore.transactions + 1);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'").count), rollbackBefore.ledger + 1);
 
+  // A different idempotency key is a new intent, not a replay of the prior purchase.
+  const secondIntentBefore = Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance);
+  const secondIntentKey = "room-entry-distinct-key-0001";
+  const secondIntent = await requestRoom("room20000", {
+    method: "POST", action: "join", userId: rollbackUserId, idempotencyKey: secondIntentKey,
+    body: { cardsCount: 1, purchaseConfirmed: true },
+  });
+  assert.equal(secondIntent.status, 200, JSON.stringify(secondIntent.data));
+  assert.notEqual(secondIntent.data.purchase.replayed, true);
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance), secondIntentBefore - 20_000);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + rollbackUserId + " AND room_id='room20000'").count), 2);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'").count), rollbackBefore.transactions + 2);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'").count), rollbackBefore.ledger + 2);
+
+  const secondIntentReplay = await requestRoom("room20000", {
+    method: "POST", action: "join", userId: rollbackUserId, idempotencyKey: secondIntentKey,
+    body: { cardsCount: 1, purchaseConfirmed: true },
+  });
+  assert.equal(secondIntentReplay.status, 200);
+  assert.equal(secondIntentReplay.data.purchase.replayed, true,
+    "The second distinct idempotency key must replay only its own purchase");
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance), secondIntentBefore - 20_000);
+
   // Exactly 20 distinct accounts may join one round. Account 21 must be
   // rejected without a debit or a purchase row.
 
@@ -785,7 +808,7 @@ async function main() {
     assert.equal(Number(one(sql).count), 0, "No orphaned " + label + " may exist");
   }
 
-  console.log("Room coordinator integration checks passed: live health, GET read-only, insufficient-balance no-op, atomic room_entry rollback and same-key retry, invalid six-card rejection, injected refund rollback and 10-way reconciliation recovery, one-time refund, idempotent/concurrent purchases, 20-player capacity, five-card cap, injected prize rollback and recovery, simultaneous winners, exact 10/75/15 payout splits, round-linked transactions, ledger UPDATE/DELETE protection, outbox pending/processing/delivered/dead_letter and lease recovery, foreign-key enforcement, and no orphaned room records.");
+  console.log("Room coordinator integration checks passed: live health, GET read-only, insufficient-balance no-op, atomic room_entry rollback and same-key retry, distinct-key purchase and replay, invalid six-card rejection, injected refund rollback and 10-way reconciliation recovery, one-time refund, idempotent/concurrent purchases, 20-player capacity, five-card cap, injected prize rollback and recovery, simultaneous winners, exact 10/75/15 payout splits, round-linked transactions, ledger UPDATE/DELETE protection, outbox pending/processing/delivered/dead_letter and lease recovery, foreign-key enforcement, and no orphaned room records.");
 }
 
 try {
