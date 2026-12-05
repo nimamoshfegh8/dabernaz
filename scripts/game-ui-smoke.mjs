@@ -26,12 +26,12 @@ assert.match(roomCopy, /حداقل ۲ شرکت‌کننده/,
   'room lobby must disclose the actual two-player minimum');
 assert.doesNotMatch(roomCopy, /حداقل ۵ شرکت‌کننده/,
   'room UI must not contradict the server with a five-player minimum');
-assert.match(roomCopy, /اولین خرید موفق/,
-  'the room UI must start registration timing from the first successful purchase');
+assert.match(app, /اولین خرید موفق/,
+  'the primary app must start registration timing from the first successful purchase');
 assert.match(roomCopy, /۲ دقیقه و ۳۰ ثانیه/,
   'the room UI must disclose the exact 150-second registration window');
-assert.match(roomCopy, /خریدهای بعدی آن را تمدید نمی‌کنند|خریدهای بعدی مهلت را تمدید نمی‌کنند/,
-  'the room UI must disclose that later purchases never reset the first deadline');
+assert.match(app, /خریدهای بعدی آن را تمدید نمی‌کنند|خریدهای بعدی مهلت را تمدید نمی‌کنند/,
+  'the primary app must disclose that later purchases never reset the first deadline');
 assert.match(roomCopy, /حداقل ۲ حساب یکتا|حداقل ۲ شرکت‌کننده/,
   'the room UI must require two distinct players before automatic start');
 assert.match(roomCopy, /فقط یک حساب خریده باشد|سانس تک‌نفره لغو/,
