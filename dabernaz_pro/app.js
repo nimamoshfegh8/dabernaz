@@ -46,7 +46,6 @@ const ROOM_CONFIGS = [
   { id:'room50000', price:50000, label:'۵۰,۰۰۰', code:'DB-50000' }
 ];
 function currentRoomConfig() { const id = currentPage === 'roomGame' ? activeRoomId : currentPage; return ROOM_CONFIGS.find(room => room.id === id) || ROOM_CONFIGS[0]; }
-const ROOM_CAPACITY = 20;
 let activeRoomId = 'room5000';
 let roomCards = [];
 let roomCardCount = 1;
@@ -120,7 +119,7 @@ function renderHome() {
     <button class="shortcut" data-page="wallet"><span class="symbol">👛</span><b>کیف پول</b><small>موجودی سکه</small></button>
   </div>
   <div class="promo"><div class="promo-art">🎯</div><div class="promo-copy"><b>چالش روزانه دابرناز</b><p>هر روز وارد شو و مأموریت‌های تازه رو دنبال کن.</p></div><button class="btn btn-outline" data-page="games">مشاهده</button></div>
-  <section class="room-teaser"><div class="room-teaser-art">🎱</div><div class="room-teaser-copy"><span>اتاق‌های آنلاین دبرنا</span><b>۴ سطح اتاق</b><small>ظرفیت ۲۰ نفر · شروع و قرعه‌کشی خودکار</small></div><button class="btn btn-gold" data-page="games">انتخاب اتاق <span>←</span></button></section>
+  <section class="room-teaser"><div class="room-teaser-art">🎱</div><div class="room-teaser-copy"><span>اتاق‌های آنلاین دبرنا</span><b>۴ سطح اتاق</b><small>مهلت ثابت ۲:۳۰ از اولین خرید · شروع خودکار</small></div><button class="btn btn-gold" data-page="games">انتخاب اتاق <span>←</span></button></section>
   ${section('بازی‌های محبوب', 'همه بازی‌ها', 'games')}
   <div class="game-grid">${roomGameCard()}${gameCard('rps','✊✋✌️','سنگ، کاغذ، قیچی','مسابقه خودکار تا رسیدن یکی از طرفین به ۳ برد','بازی مهارتی · بدون شرط‌بندی','game-cover-rps')}${gameCard('tic','⭕❌','دوز حرفه‌ای','صفحه ۳×۳ با حریف هوشمند و تصمیم‌های تاکتیکی','بازی مهارتی · بدون شرط‌بندی','game-cover-tic')}</div>
   ${section('وضعیت حساب', 'حساب کاربری', 'account')}
@@ -131,7 +130,7 @@ function gameCard(id, symbol, name, desc, price, coverClass = '') {
   return `<article class="game-card"><div class="game-cover ${coverClass}">${symbol}</div><h3>${name}</h3><p>${desc}</p><button class="btn btn-primary" data-game="${id}">ورود به بازی</button><div class="price">${price}</div></article>`;
 }
 function roomGameCard() {
-  return `<article class="game-card"><div class="game-cover room-game-cover"><img class="game-cover-image" src="./assets/daberna-icon.jpg" alt="تصویر بازی دبرنا" loading="lazy"></div><h3>دبرنای ۹۰ توپی</h3><p>چهار سطح اتاق · ظرفیت ۲۰ نفر</p><button class="btn btn-primary" data-page="games">انتخاب اتاق</button><div class="price">شروع خودکار مسابقه</div></article>`;
+  return `<article class="game-card"><div class="game-cover room-game-cover"><img class="game-cover-image" src="./assets/daberna-icon.jpg" alt="تصویر بازی دبرنا" loading="lazy"></div><h3>دبرنای ۹۰ توپی</h3><p>چهار سطح اتاق · بدون سقف بازیکن</p><button class="btn btn-primary" data-page="games">انتخاب اتاق</button><div class="price">شروع خودکار مسابقه</div></article>`;
 }
 function renderGames() {
   const tiers = ['red','silver','gold','purple'];
@@ -139,15 +138,15 @@ function renderGames() {
   return `<section class="games-page">
     <header class="games-lobby-heading">
       <div class="games-lobby-title"><span class="games-lobby-icon">🎮</span><div><h1>اتاق بازی</h1><p>وارد صف شو، بازی خودکار شروع می‌شود.</p></div></div>
-      <div class="games-online-badge"><span class="online-people-icon">♟</span><div><small>اتاق‌های چندنفره</small><b>ظرفیت ۲۰ نفر</b></div><i aria-label="صف واقعی"></i></div>
+      <div class="games-online-badge"><span class="online-people-icon">♟</span><div><small>اتاق‌های چندنفره</small><b>مهلت خرید ۲:۳۰</b></div><i aria-label="صف واقعی"></i></div>
     </header>
 
     <section class="games-lobby-hero">
-      <div class="games-lobby-callout"><small>بازی گروهی ۲۰ نفره</small><h2>شروع خودکار!</h2><p>با ورود به صف، پس از تکمیل ۲۰ بازیکن واقعی، قرعه‌کشی به‌صورت خودکار آغاز می‌شود.</p><button class="games-rules-button" data-action="room-show-rules">قوانین بازی <span>ⓘ</span></button></div>
+      <div class="games-lobby-callout"><small>بازی گروهی زمان‌دار</small><h2>شروع خودکار!</h2><p>از اولین خرید موفق، مهلت ثابت ۱۵۰ ثانیه شروع می‌شود؛ پس از پایان، با حداقل ۲ بازیکن بازی آغاز و در صورت تک‌نفره ماندن سانس لغو می‌شود.</p><button class="games-rules-button" data-action="room-show-rules">قوانین بازی <span>ⓘ</span></button></div>
       <div class="games-lobby-art"><img src="./assets/room-lobby-art.png" alt="کارت‌های دبرنا و گوی‌های شماره‌دار" loading="eager"></div>
       <div class="games-lobby-features">
-        <div><span>▤</span><p>ظرفیت هر اتاق<strong>۲۰ بازیکن</strong></p></div>
-        <div><span>◷</span><p>شروع بازی<strong>پس از تکمیل ظرفیت</strong></p></div>
+        <div><span>▤</span><p>زمان ثبت‌نام<strong>۱۵۰ ثانیه از اولین خرید</strong></p></div>
+        <div><span>◷</span><p>شروع بازی<strong>پس از پایان مهلت و با حداقل ۲ نفر</strong></p></div>
         <div><span>🎲</span><p>مهره‌ها<strong>شماره‌های ۱ تا ۹۰</strong></p></div>
         <div><span>♛</span><p>شرط برنده شدن<strong>یک خط و دبرنای کامل</strong></p></div>
       </div>
@@ -159,7 +158,7 @@ function renderGames() {
         <div class="games-price-card-art" aria-hidden="true"><span class="mini-bingo-card card-a">BINGO</span><span class="mini-bingo-card card-b">BINGO</span><span class="mini-bingo-card card-c">BINGO</span><span class="mini-bingo-crown">${cardIcons[index]}</span></div>
         <b class="games-price-name">اتاق سطح ${index+1}</b>
         <button class="games-price-button" data-page="${room.id}">ورود به اتاق</button>
-        <small class="games-price-caption">ظرفیت ۲۰ بازیکن · ۱ کارت</small>
+        <small class="games-price-caption">بدون سقف بازیکن · حداکثر ۵ کارت برای هر حساب</small>
       </article>`).join('')}</div>
     </section>
 
@@ -198,7 +197,7 @@ function roomCalledMarkup() {
   return roomCalledNumbers.slice(-12).reverse().map((number, index) => `<span class="called-ball ${index === 0 ? 'latest-ball' : ''}">${number}</span>`).join('');
 }
 function roomQueueSlots(count) {
-  return Array.from({length:ROOM_CAPACITY}, (_,i) => `<span class="queue-avatar ${i < count ? 'occupied' : ''}" title="${i < count ? 'بازیکن ثبت‌نام‌شده' : 'جایگاه خالی'}">${i < count ? '●' : ''}</span>`).join('');
+  return Array.from({length:Math.min(Math.max(0,Number(count)||0),12)}, (_,i) => `<span class="queue-avatar occupied" title="بازیکن ثبت‌نام‌شده">●</span>`).join('');
 }
 function roomWinnerBanner() {
   const winners = roomServerSnapshot?.winners || {};
@@ -212,18 +211,18 @@ function renderRoomPurchasePage() {
   if (Array.isArray(queue.myCards) && queue.myCards.length) { roomCards=queue.myCards; roomCardCount=queue.myCards.length; }
   const selectedCount=joined ? roomCards.length : roomCardCount;
   const waiting=queue.status==='waiting';
-  return `${heading(`اتاق دبرنا · سطح ${ROOM_CONFIGS.findIndex(x=>x.id===room.id)+1}`, 'وارد صف بازیکنان واقعی شو؛ بازی با تکمیل ظرفیت به‌صورت خودکار شروع می‌شود.', 'DABERNAZ · LIVE ROOM')}
+  return `${heading(`اتاق دبرنا · سطح ${ROOM_CONFIGS.findIndex(x=>x.id===room.id)+1}`, 'مهلت ثابت ۱۵۰ ثانیه از اولین خرید؛ سپس شروع خودکار با حداقل ۲ بازیکن.', 'DABERNAZ · LIVE ROOM')}
   <div id="roomWinnerBannerMount">${roomWinnerBanner()}</div>
   <section class="purchase-wait-hero"><div class="purchase-art"><img src="./assets/room-lobby-art.png" alt="کارت‌های دبرنا و گوی‌های شماره‌دار" loading="eager"></div>
     <div class="purchase-box"><div class="purchase-box-top"><span class="live-dot"></span> سالن آنلاین <b>${room.code}</b></div>
-      <small>تعداد کارت برای این سانس</small><div class="purchase-qty-controls"><button data-action="room-decrease" aria-label="کاهش تعداد کارت" ${joined||selectedCount<=1?'disabled':''}>−</button><b id="roomQty">${faDigits(selectedCount)}</b><button data-action="room-increase" aria-label="افزایش تعداد کارت" ${joined||selectedCount>=4?'disabled':''}>+</button></div>
+      <small>تعداد کارت برای این سانس</small><div class="purchase-qty-controls"><button data-action="room-decrease" aria-label="کاهش تعداد کارت" ${joined||selectedCount<=1?'disabled':''}>−</button><b id="roomQty">${faDigits(selectedCount)}</b><button data-action="room-increase" aria-label="افزایش تعداد کارت" ${joined||selectedCount>=5?'disabled':''}>+</button></div>
       <div class="purchase-total"><span>هزینه ورود</span><b>رایگان تا اتصال درگاه</b></div>
-      ${!currentUser ? `<button class="btn btn-primary btn-block" data-page="account">ورود / ثبت‌نام برای بازی</button>` : queue.status==='playing' && joined ? `<button class="btn btn-primary btn-block" data-action="room-open-game">ورود به بازی زنده</button>` : queue.status==='playing' ? `<button class="btn btn-muted btn-block" disabled>سانس در حال اجراست</button>` : joined && waiting ? `<button class="btn btn-muted btn-block" data-action="room-leave">خروج از صف</button>` : `<button class="btn btn-primary btn-block purchase-join" data-action="room-join-auto">${queue.status==='finished'?'ورود به سانس بعدی':'ورود به صف واقعی'}</button>`}
+      ${!currentUser ? `<button class="btn btn-primary btn-block" data-page="account">ورود / ثبت‌نام برای بازی</button>` : queue.status==='playing' && joined ? `<button class="btn btn-primary btn-block" data-action="room-open-game">ورود به بازی زنده</button>` : queue.status==='playing' ? `<button class="btn btn-muted btn-block" disabled>سانس در حال اجراست</button>` : joined && waiting ? `<button class="btn btn-muted btn-block" disabled>ثبت‌نام انجام شد؛ منتظر شروع خودکار</button>` : `<button class="btn btn-primary btn-block purchase-join" data-action="room-join-auto">${queue.status==='finished'?'ورود به سانس بعدی':'ورود به صف واقعی'}</button>`}
       <small class="purchase-disclaimer">تا زمان تهیه درگاه، ورود رایگان است و هیچ مبلغی دریافت یا جایزه نقدی پرداخت نمی‌شود.</small>
     </div></section>
-  <section class="room-wait-panel" id="roomWaitPanel"><div class="wait-panel-heading"><div><span class="eyebrow">ONLINE WAITING ROOM</span><h2>${queue.status==='playing'?'بازی شروع شده':queue.status==='finished'?'سانس پایان یافته':joined?'در صف انتظار هستی':'منتظر بازیکنان باش'}</h2><p>${queue.status==='playing'?'قرعه‌کشی خودکار در حال اجراست.':queue.status==='finished'?'برندگان ثبت شده‌اند؛ برای سانس بعدی دوباره وارد صف شو.':`با ورود ${Math.max(0,20-count).toLocaleString('fa-IR')} بازیکن دیگر، بازی آغاز می‌شود.`}</p></div><div class="wait-hourglass">${queue.status==='playing'?'🎱':'⌛'}</div></div>
-    <div class="wait-stats"><div><b id="queueCount">${faDigits(count)} / ۲۰</b><small>بازیکنان حاضر</small></div><div><b>۲۰ نفر</b><small>ظرفیت اتاق</small></div><div><b>${ROOM_CONFIGS.findIndex(x=>x.id===room.id)+1}</b><small>سطح اتاق</small></div></div>
-    <div class="queue-progress"><span id="queueProgress" style="width:${count/20*100}%"></span></div><div class="queue-avatars" id="queueAvatars">${roomQueueSlots(count)}</div>
+  <section class="room-wait-panel" id="roomWaitPanel"><div class="wait-panel-heading"><div><span class="eyebrow">ONLINE WAITING ROOM</span><h2>${queue.status==='playing'?'بازی شروع شده':queue.status==='finished'?'سانس پایان یافته':queue.status==='cancelled'?'سانس لغو شد':joined?'ثبت‌نام شدی؛ منتظر پایان مهلت باش':'منتظر اولین خرید'}</h2><p>${queue.status==='playing'?'قرعه‌کشی خودکار در حال اجراست.':queue.status==='finished'?'برندگان ثبت شده‌اند؛ برای سانس بعدی دوباره وارد صف شو.':queue.status==='cancelled'?(queue.refund?.completed?'سانس تک‌نفره لغو شد و خریدت بازپرداخت شد.':'سانس به علت نرسیدن به حداقل دو بازیکن لغو شد.'):queue.registrationDeadline?`شروع خودکار در ${Math.ceil(Math.max(0,queue.registrationRemainingMs||0)/1000)} ثانیه؛ حداقل ۲ بازیکن لازم است.`:'با اولین خرید موفق، مهلت ۲:۳۰ دقیقه‌ای آغاز می‌شود.'}</p></div><div class="wait-hourglass">${queue.status==='playing'?'🎱':'⌛'}</div></div>
+    <div class="wait-stats"><div><b id="queueCount">${faDigits(count)}</b><small>بازیکنان حاضر</small></div><div><b>۲ نفر</b><small>حداقل شروع بازی</small></div><div><b>${ROOM_CONFIGS.findIndex(x=>x.id===room.id)+1}</b><small>سطح اتاق</small></div></div>
+    <div class="queue-progress"><span id="queueProgress" style="width:100%"></span></div><div class="queue-avatars" id="queueAvatars">${roomQueueSlots(count)}</div>
     <div class="queue-wait-hint">${joined?'اتصال صف به سرور برقرار است؛ وضعیت بازیکنان به‌طور خودکار به‌روزرسانی می‌شود.':'پس از ورود به صف، تعداد بازیکنان به‌صورت زنده از سرور خوانده می‌شود.'}</div>
   </section>
   <section class="room-info-strip"><div><b>🏅 یک خط</b><small>اولین بازیکن با تکمیل یک ردیف</small></div><div><b>👑 دبرنای کامل</b><small>اولین بازیکن با تکمیل ۱۵ عدد</small></div><div><b>🎱 ۹۰ مهره</b><small>اعلام خودکار بدون تکرار</small></div></section>
@@ -308,7 +307,7 @@ function renderTournamentDetail(bingo=false) {
   const cost = bingo ? 100 : 20;
   const entered = state.joined.includes(id);
   return `${heading(title, 'برای حضور در رقابت، هزینه ورود را با بینگوکوین پرداخت کن.', 'TOURNAMENT ROOM')}
-  <section class="room-panel tournament-room-detail"><div class="tournament-emblem">${bingo ? '🎱' : '🏆'}</div><h2>${title}</h2><p>ظرفیت این اتاق ۲۰ نفر است. با تکمیل ظرفیت، وضعیت اتاق آماده شروع می‌شود.</p><div class="coin-entry-cost"><img class="bingocoin-icon-img" src="./assets/bingocoin.svg" alt="سکه بینگوکوین"><b>${cost.toLocaleString('fa-IR')} بینگوکوین</b><small>هزینه ورود</small></div><div class="wait-stats"><div><b>۲۰ نفر</b><small>ظرفیت اتاق</small></div><div><b>${state.bingoCoins.toLocaleString('fa-IR')}</b><small>موجودی بینگوکوین تو</small></div><div><b>${entered ? 'ثبت‌نام شد' : 'آماده'}</b><small>وضعیت</small></div></div><button class="btn btn-primary btn-block" data-action="join-tournament" data-id="${id}" data-cost="${cost}" ${entered ? 'disabled' : ''}>${entered ? '✓ قبلاً ثبت‌نام کردی' : `پرداخت ${cost} بینگوکوین و ورود`}</button><small class="room-safe-caption">هزینه فقط یک‌بار از موجودی بینگوکوین کسر می‌شود. ثبت‌نام این نسخه روی همین دستگاه ذخیره می‌شود.</small></section>`;
+  <section class="room-panel tournament-room-detail"><div class="tournament-emblem">${bingo ? '🎱' : '🏆'}</div><h2>${title}</h2><p>ظرفیت این اتاق ۲۰ نفر است. با تکمیل ظرفیت، وضعیت اتاق آماده شروع می‌شود.</p><div class="coin-entry-cost"><img class="bingocoin-icon-img" src="./assets/bingocoin.svg" alt="سکه بینگوکوین"><b>${cost.toLocaleString('fa-IR')} بینگوکوین</b><small>هزینه ورود</small></div><div class="wait-stats"><div><b>۲ نفر</b><small>حداقل شروع بازی</small></div><div><b>${state.bingoCoins.toLocaleString('fa-IR')}</b><small>موجودی بینگوکوین تو</small></div><div><b>${entered ? 'ثبت‌نام شد' : 'آماده'}</b><small>وضعیت</small></div></div><button class="btn btn-primary btn-block" data-action="join-tournament" data-id="${id}" data-cost="${cost}" ${entered ? 'disabled' : ''}>${entered ? '✓ قبلاً ثبت‌نام کردی' : `پرداخت ${cost} بینگوکوین و ورود`}</button><small class="room-safe-caption">هزینه فقط یک‌بار از موجودی بینگوکوین کسر می‌شود. ثبت‌نام این نسخه روی همین دستگاه ذخیره می‌شود.</small></section>`;
 }
 function renderInvite() {
   const nextMilestone = (Math.floor(state.inviteCount / 5) + 1) * 5;
@@ -740,7 +739,7 @@ document.addEventListener('click', async event => {
   else if (action === 'rps-next') nextRpsRound();
   else if (action === 'tic-start' || action === 'tic-start-again' || action === 'tic-reset') startTicMatch();
   else if (action === 'tic-move') playTicMove(Number(actionEl.dataset.index));
-  else if (action === 'room-increase') { if (roomCardCount < 4) { roomCardCount++; updateRoomCardDisplay(); } else showToast('حداکثر ۴ کارت برای هر بازیکن قابل انتخاب است.'); }
+  else if (action === 'room-increase') { if (roomCardCount < 5) { roomCardCount++; updateRoomCardDisplay(); } else showToast('حداکثر ۵ کارت برای هر حساب مجاز است.'); }
   else if (action === 'room-decrease') { if (roomCardCount > 1) { roomCardCount--; updateRoomCardDisplay(); } }
   else if (action === 'room-show-rules') showRoomQuickRules();
   else if (action === 'tournament-room-demo') showToast('ثبت‌نام این اتاق در نسخه نمایشی انجام شد.');
