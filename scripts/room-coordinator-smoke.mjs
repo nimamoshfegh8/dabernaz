@@ -567,6 +567,34 @@ async function main() {
   assert.equal(Number(secondIntentLedgerAfterReplay.total), Number(secondIntentLedger.total),
     "A replay must not append another room_purchase ledger entry");
 
+  // Two independent purchase intents race for a wallet that can fund exactly
+  // one card. Exactly one may commit; the other must receive HTTP 409, leaving
+  // one debit, one purchase, one ledger row and no negative balance.
+  const concurrentBalanceUserId = 910030;
+  query("UPDATE users SET balance=20000 WHERE id=" + concurrentBalanceUserId);
+  const concurrentBalanceBefore = Number(one("SELECT balance FROM users WHERE id=" + concurrentBalanceUserId).balance);
+  const concurrentBalanceRequests = await Promise.all([
+    requestRoom("room20000", {
+      method: "POST", action: "join", userId: concurrentBalanceUserId,
+      idempotencyKey: "concurrent-balance-intent-a-0001",
+      body: { cardsCount: 1, purchaseConfirmed: true },
+    }),
+    requestRoom("room20000", {
+      method: "POST", action: "join", userId: concurrentBalanceUserId,
+      idempotencyKey: "concurrent-balance-intent-b-0001",
+      body: { cardsCount: 1, purchaseConfirmed: true },
+    }),
+  ]);
+  assert.deepEqual(concurrentBalanceRequests.map(x => x.status).sort(), [200, 409],
+    "Two simultaneous independent purchase intents may consume only the one affordable card");
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + concurrentBalanceUserId).balance), 0,
+    "Concurrent purchases must never overdraw a wallet");
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + concurrentBalanceUserId).count), 1);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + concurrentBalanceUserId + " AND type='room_entry'").count), 1);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + concurrentBalanceUserId + " AND operation='room_purchase'").count), 1);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + concurrentBalanceUserId + " AND amount=20000").count), 1);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + concurrentBalanceUserId + " AND idempotency_key IN ('concurrent-balance-intent-a-0001','concurrent-balance-intent-b-0001')").count), 1);
+
   // Exactly 20 distinct accounts may join one round. Account 21 must be
   // rejected without a debit or a purchase row.
 
@@ -1080,17 +1108,34 @@ async function main() {
 
   query(
     "INSERT INTO room_outbox(event_id,room_id,round_id,event_type,payload_json,status,attempts,next_attempt_at,created_at) " +
-    "VALUES('ci-outbox-dead-letter-001','room5000','" + round1Id + "','ci.test.dead-letter','{}','pending',20,0," + Date.now() + ")"
+    "VALUES('ci-outbox-dead-letter-001','room5000','" + round1Id + "','ci.test.dead-letter','{}','pending',0,0," + Date.now() + ")"
   );
-  const deadLetterDrain = await requestRoom("room5000", { method: "POST", action: "reconcile" });
-  assert.equal(deadLetterDrain.status, 200);
-  const deadLetter = one("SELECT status,attempts,lease_until FROM room_outbox WHERE event_id='ci-outbox-dead-letter-001'");
-  assert.equal(String(deadLetter.status), "dead_letter");
-  assert.equal(Number(deadLetter.attempts), 20);
-  assert.equal(deadLetter.lease_until, null);
+  for (let attempt = 1; attempt <= 20; attempt += 1) {
+    const failedDelivery = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+    assert.equal(failedDelivery.status, 200,
+      "A simulated Outbox delivery failure must be recorded and retried, not crash reconciliation");
+    const failedEvent = one("SELECT status,attempts,lease_until,last_error FROM room_outbox WHERE event_id='ci-outbox-dead-letter-001'");
+    assert.equal(Number(failedEvent.attempts), attempt,
+      "Outbox attempt count must increment exactly once per failed claim");
+    assert.equal(failedEvent.lease_until, null,
+      "A failed Outbox delivery must release its lease before retry");
+    assert.match(String(failedEvent.last_error), /simulated Outbox delivery failure/);
+    if (attempt < 20) {
+      assert.equal(String(failedEvent.status), "pending",
+        "Attempts below the configured maximum must be retriable");
+      query("UPDATE room_outbox SET next_attempt_at=0 WHERE event_id='ci-outbox-dead-letter-001' AND status='pending'");
+    } else {
+      assert.equal(String(failedEvent.status), "dead_letter",
+        "The twentieth failed Outbox claim must become terminal Dead Letter");
+    }
+  }
   const deadLetterRetry = await requestRoom("room5000", { method: "POST", action: "reconcile" });
   assert.equal(deadLetterRetry.status, 200);
-  assert.equal(String(one("SELECT status FROM room_outbox WHERE event_id='ci-outbox-dead-letter-001'").status), "dead_letter");
+  const deadLetterFinal = one("SELECT status,attempts,lease_until FROM room_outbox WHERE event_id='ci-outbox-dead-letter-001'");
+  assert.equal(String(deadLetterFinal.status), "dead_letter");
+  assert.equal(Number(deadLetterFinal.attempts), 20,
+    "A terminal Dead Letter event must never be attempted a twenty-first time");
+  assert.equal(deadLetterFinal.lease_until, null);
   assert.equal(completed.status, "playing", "A queued round must start after the current round completes");
   assert.equal(completed.joined, true);
 

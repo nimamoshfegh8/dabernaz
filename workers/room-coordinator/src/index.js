@@ -932,6 +932,15 @@ export class RoomCoordinator extends DurableObject {
       }
 
       try {
+        // Explicit CI-only delivery failure exercises the full retry/backoff
+        // path and terminal Dead Letter transition without an external adapter.
+        if (
+          this.env.DABERNAZ_TEST_DIAGNOSTICS === "1" &&
+          String(this.env.DABERNAZ_TEST_OUTBOX_FAIL_EVENT_ID || "") === String(event.event_id)
+        ) {
+          throw new Error("CI fault injection: simulated Outbox delivery failure");
+        }
+
         // Acknowledgement means the event was observed and the
         // per-room alarm was reconciled. It is not external delivery.
         await this.scheduleNextAlarm(roomId);
