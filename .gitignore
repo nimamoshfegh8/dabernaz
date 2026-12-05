@@ -28,6 +28,8 @@ android/.idea/
 *.sqlite3
 *.db
 *.sql
+!migrations/
+!migrations/*.sql
 *.bak
 *.backup
 *.dump
