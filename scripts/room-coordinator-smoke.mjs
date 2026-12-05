@@ -89,7 +89,26 @@ function d1(args) {
 }
 
 function query(sql) {
-  return d1(["--command", sql]);
+  // A local DO alarm and an independent Wrangler D1 CLI process can briefly
+  // contend for the same SQLite file. Retry only explicit SQLITE_BUSY/locked
+  // failures; all other errors remain immediate failures. The bounded wait
+  // avoids flaky test-only races without masking a persistent locking defect.
+  const maxAttempts = 8;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return d1(["--command", sql]);
+    } catch (error) {
+      const details = String(error?.message || error);
+      const isTransientLock = /SQLITE_BUSY|database is locked/i.test(details);
+      if (!isTransientLock || attempt === maxAttempts) throw error;
+      const waitMs = Math.min(100 * (2 ** (attempt - 1)), 2_000);
+      console.warn(
+        `[local-d1-smoke] SQLite is busy; retrying local query (${attempt}/${maxAttempts}) after ${waitMs}ms.`
+      );
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
+    }
+  }
+  throw new Error("Local D1 query exhausted its bounded SQLite busy retries.");
 }
 
 function one(sql) {
