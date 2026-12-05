@@ -134,12 +134,15 @@ function publicRoom(room, userId) {
   const queued = room.queue.includes(userId);
   const cancelled = room.status === 'cancelled';
   const refund = cancelled ? (room.refunds?.[userId] || null) : null;
+  const playerCount = cancelled ? 0 : (room.status === 'waiting' ? room.queue.length : room.players.length);
+  const cardCount = cancelled ? 0 : (room.status === 'waiting'
+    ? Object.values(room.cardCounts || {}).reduce((sum, count) => sum + Math.max(0, Number(count) || 0), 0)
+    : room.players.reduce((sum, player) => sum + (Array.isArray(player.cards) ? player.cards.length : 0), 0));
   return {
     id:room.id, status:room.status, capacity:null, minPlayersToStart:MIN_PLAYERS_TO_START, maxCardsPerPlayer:MAX_CARDS_PER_PLAYER,
     registrationStartedAt:room.registrationStartedAt, registrationDeadline:room.registrationDeadline,
     registrationRemainingMs:room.registrationDeadline ? Math.max(0,room.registrationDeadline-Date.now()) : null,
-    refund, queueCount:cancelled ? 0 : (room.status==='waiting' ? room.queue.length : room.players.length),
-    playerCount:cancelled ? 0 : (room.status==='waiting' ? room.queue.length : room.players.length),
+    refund, queueCount:playerCount, playerCount, cardCount,
     players:cancelled ? [] : room.players.map(p=>({name:p.name,memberId:p.memberId})),
     calledNumbers:room.calledNumbers.slice(-15), allCalledNumbers:room.calledNumbers, drawCount:room.calledNumbers.length,
     latestNumber:room.calledNumbers.at(-1) ?? null, winners:{line:room.winners.line?{name:room.winners.line.name,memberId:room.winners.line.memberId,number:room.winners.line.number,at:room.winners.line.at}:null,full:room.winners.full?{name:room.winners.full.name,memberId:room.winners.full.memberId,number:room.winners.full.number,at:room.winners.full.at}:null},
