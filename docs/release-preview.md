@@ -1,41 +1,51 @@
-# Release Preview deployment contract
+# قرارداد و وضعیت استقرار Preview دبرناز
 
-This release branch is deployed only to the Cloudflare Pages **Preview** environment.
+این سند باید بین «پیکربندی مشاهده‌شده» و «آمادگی عملیاتی تأییدشده» تفاوت بگذارد. وجود نام Binding یا Worker به‌تنهایی اثبات نمی‌کند که مسیر آنلاین آمادهٔ استفادهٔ مالی است.
 
-## Resource boundaries
+## وضعیت مشاهده‌شده در ۶ دسامبر ۲۰۲۶
 
-- Pages Preview uses the `DB` binding to the isolated `dabernaz-preview` D1 database.
-- The private Pages Service Binding is named `ROOM_COORDINATOR` and targets the `dabernaz-room-coordinator-preview` Worker.
-- The Worker uses the same Preview D1 database through its `DB` binding and the SQLite Durable Object class `RoomCoordinator`.
-- The Worker has no public `workers.dev` hostname. Pages Functions call it through the private service binding.
-- The Worker reconciles active rooms once per minute and uses Durable Object alarms for per-room deadlines and draws.
+- Cloudflare Pages Project با نام \`dabernaz\` و شاخهٔ Production \`main\` تنظیم شده است.
+- تنظیم Preview شامل D1 با Binding \`DB\` به نام \`dabernaz-preview\` و Service Binding با نام \`ROOM_COORDINATOR\` به سرویس \`dabernaz-room-coordinator-preview\` است.
+- فهرست مجاز شاخه‌های Preview هنوز شامل \`test/mission-7c-financial-recovery\` نیست؛ استقرار این شاخه با \`branch_config\` رد می‌شود.
+- اسکریپت Worker مربوط به Preview در حساب دیده شده و کلاس \`RoomCoordinator\` را اعلام می‌کند؛ با این حال سلامت end-to-end در محیط Preview با این مشاهده ثابت نشده است.
+- پیکربندی Pages Production فاقد Service Binding با نام \`ROOM_COORDINATOR\` است. آمادگی Worker/DO تولیدی تأیید نشده و مسیر اتاق‌های پولی Production باید با HTTP 503 بسته بماند.
 
-## Readiness contract
+## قرارداد آمادگی آیندهٔ Preview
 
-A Preview deployment is not considered ready for paid rooms unless `GET /api/health` returns HTTP 200 with:
+پس از فعال‌سازی مجاز شاخه و فقط در یک تغییر عملیاتی جداگانه، Preview زمانی برای اتاق‌ها آماده محسوب می‌شود که \`GET /api/health\` در همان Preview HTTP 200 با این شروط برگرداند:
 
-- `readiness: "ready"`
-- `schema: "v4"`
-- `roomCoordinator.available: true`
-- `roomCoordinator.ready: true`
-- `roomCoordinator.durableObject.ready: true`
-- `roomCoordinator.transactionRoundLink: true`
-- `walletRequests.idempotency: true`
-- `tournamentEntries.idempotency: true`
+- \`readiness: "ready"\`
+- \`schema: "v4"\`
+- \`roomCoordinator.available: true\`
+- \`roomCoordinator.ready: true\`
+- \`roomCoordinator.durableObject.ready: true\`
+- \`roomCoordinator.transactionRoundLink: true\`
+- \`walletRequests.idempotency: true\`
+- \`tournamentEntries.idempotency: true\`
 
-Read-only checks may then request `GET /api/rooms/room5000` to verify the Pages-to-Worker route without creating a user, joining a room, charging a wallet, or changing room state.
+سپس GET فقط‌خواندنی \`/api/rooms/room5000\` باید اتصال Pages-to-Worker را بدون ساخت حساب، عضویت، کسر موجودی یا تغییر وضعیت دور بررسی کند.
 
-## D1 migration tracking
+## مرزهای D1 و Migration
 
-- `schema_migrations` is the application's schema-version contract; the current Preview version is 4.
-- `d1_migrations` is Wrangler's migration-file tracker. It records `0000_core_schema.sql` through `0004_transaction_round_link.sql`.
-- Both `wrangler.pages.ci.toml` and `workers/room-coordinator/wrangler.toml` explicitly point to the repository-level migrations directory and the `d1_migrations` tracker.
-- Do not run remote migrations against Production as part of this mission.
+- CI از پایگاه‌دادهٔ محلی \`dabernaz-local-ci\` استفاده می‌کند و Migrationهای 0000 تا 0004 را تا Schema v4 اعمال می‌کند.
+- در همان D1 محلی CI، \`integrity_check=ok\` و صفر خطای Foreign Key ثبت شده است.
+- این نتیجه هیچ ادعایی دربارهٔ نسخهٔ فعلی Preview یا Production ایجاد نمی‌کند؛ هیچ D1 ابری در مأموریت ۷-C مهاجرت داده نشده است.
+- Pages Functions در حالت عادی Schema موردنیاز را بررسی می‌کند و اگر Migration کافی نباشد با خطای 503 fail-closed می‌شود؛ ساخت/مهاجرت خودکار Schema در محیط واقعی انجام نمی‌دهد.
+- مسیر Migration ابری، Backup/Restore و تمرین بازگشت باید طی مجوز/گیت عملیاتی جداگانه و پیش از هر انتشار مالی انجام شوند.
 
-## Production safety
+## قواعد اتاق عادی دبرنا
 
-- `main` remains the Pages production branch.
-- Production Pages retains its existing `DB` binding and environment variables.
-- Do not apply the release migrations to Production as part of Preview validation.
-- Do not test with real payments or real user accounts.
-- Keep this PR unmerged until the Preview health and read-only service-binding checks pass and the repository's main-branch protection is enabled.
+- ظرفیت کل بازیکنان و کارت‌های اتاق نامحدود است؛ محدودیت قدیمی ۲۰ نفر حذف شده است.
+- هر حساب حداکثر ۵ کارت در هر دور می‌خرد.
+- اولین خرید موفق، مهلت ثابت ۱۵۰ ثانیه‌ای را آغاز می‌کند. خریدهای بعدی آن را تمدید نمی‌کنند.
+- پس از پایان پنجره، خرید جدید به دور منقضی‌شده وارد نمی‌شود.
+- با حداقل ۲ حساب یکتای خریدار، دور خودکار شروع می‌شود؛ اگر یک دور فعال وجود داشته باشد، دور جدید در صف می‌ماند.
+- اگر تنها یک حساب خرید کرده باشد، دور لغو می‌شود و تمام خریدهای همان دور به‌صورت کامل و دقیقاً یک‌بار بازپرداخت می‌شوند. دور خالی نیز بدون بازپرداخت بسته می‌شود.
+- این قواعد برای اتاق عادی دبرنا هستند و از قوانین ورود تورنمنت جدا هستند.
+
+## ایمنی Production
+
+- \`main\` همچنان شاخهٔ Production است.
+- هیچ Worker، Pages Binding، Durable Object Namespace یا Migration ابری از این workflowها منتشر/تغییر داده نمی‌شود.
+- حساب، موجودی، خرید یا پرداخت واقعی در آزمون‌ها استفاده نمی‌شود.
+- تا زمان ایجاد/اتصال و تأیید مستقل Service Binding تولیدی و اجرای چک‌های سلامت Production، خرید پولی و اعلام آمادگی Production ممنوع است.
