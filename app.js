@@ -1045,8 +1045,11 @@ function renderRoomPurchasePage() {
     : 'بازی فعلی در حال اجراست؛ می‌توانی برای سانس بعدی ثبت‌نام کنی.')
     : queue.status === 'finished' ? 'سانس قبلی پایان یافته است؛ ورود به صفحه سانس بعدی رایگان است و هیچ مبلغی تا تأیید جداگانه خرید کارت کسر نمی‌شود.'
     : registrationStarted && playerCount < minPlayersToStart && timerExpired ? `مهلت اولیه تمام شده؛ بازی پس از رسیدن تعداد شرکت‌کنندگان به حداقل ${faDigits(minPlayersToStart)} نفر شروع می‌شود.`
-    : registrationStarted ? (timerExpired ? 'مهلت خرید به پایان رسیده و حداقل شرکت‌کنندگان کامل شده؛ بازی در حال شروع است.' : `تا پایان مهلت خرید و شروع خودکار بازی با حداقل ${faDigits(minPlayersToStart)} شرکت‌کننده:`)
-    : 'با اولین خرید کارت، زمان‌سنج ۲ دقیقه و ۳۰ ثانیه‌ای شروع می‌شود.';
+    : queue.status === 'cancelled' ? (queue.refund?.completed
+      ? `سانس تک‌نفره لغو شد؛ ${faDigits(queue.refund.amount)} تومان بابت ${faDigits(queue.refund.purchaseCount)} خرید به کیف پولت بازگشت.`
+      : 'سانس به دلیل نرسیدن تعداد بازیکنان به حداقل دو نفر لغو شد.')
+    : registrationStarted ? (timerExpired ? (playerCount < minPlayersToStart ? 'مهلت پایان یافته؛ سانس در حال لغو و بازپرداخت خودکار است.' : 'مهلت خرید به پایان رسیده و بازی در حال شروع است.') : `تا پایان مهلت ثابت خرید و شروع خودکار با حداقل ${faDigits(minPlayersToStart)} شرکت‌کننده:`)
+    : 'با اولین خرید موفق کارت، زمان‌سنج ثابت ۲ دقیقه و ۳۰ ثانیه‌ای شروع می‌شود؛ خریدهای بعدی آن را تمدید نمی‌کنند.';
   return `${heading(`اتاق دبرنا · سطح ${ROOM_CONFIGS.findIndex(x => x.id === room.id) + 1}`, 'بدون محدودیت تعداد بازیکن و کارت در کل اتاق؛ هر حساب حداکثر ۵ کارت و شروع بازی با حداقل ۲ شرکت‌کننده.', 'DABERNAZ · LIVE ROOM')}
   <div id="roomWinnerBannerMount" aria-live="polite" aria-atomic="true">${roomWinnerBanner()}</div>
   <section class="room-info-strip room-prize-strip">
@@ -1057,7 +1060,7 @@ function renderRoomPurchasePage() {
   <section class="purchase-wait-hero"><div class="purchase-art"><img src="./assets/room-lobby-art.png" alt="کارت‌های دبرنا و گوی‌های شماره‌دار" loading="eager"></div>
     <div class="purchase-box"><div class="purchase-box-top"><span class="live-dot"></span> سالن آنلاین <b>${room.code}</b></div>
       ${purchaseControls}${purchaseTotal}${purchaseAction}
-      <small class="purchase-disclaimer">پس از اولین خرید، مهلت ۲:۳۰ دقیقه‌ای شروع می‌شود. هر حساب در هر سانس حداکثر ۵ کارت می‌تواند بخرد؛ خرید ثبت‌شده قابل لغو یا بازپرداخت نیست.</small>
+      <small class="purchase-disclaimer">پس از اولین خرید، مهلت ۲:۳۰ دقیقه‌ای شروع می‌شود. هر حساب در هر سانس حداکثر ۵ کارت می‌تواند بخرد؛ اگر تا پایان مهلت فقط یک بازیکن خریده باشد، کل مبلغ همه خریدهای او به‌صورت خودکار و فقط یک‌بار به کیف پولش برمی‌گردد.</small>
     </div></section>
   <section class="room-wait-panel" id="roomWaitPanel">
     <div class="wait-panel-heading"><div><span class="eyebrow">ONLINE WAITING ROOM</span><h2>${queue.status === 'playing' ? 'بازی شروع شده' : queue.status === 'finished' ? 'سانس پایان یافته' : joined ? 'کارت‌ها ثبت شده‌اند' : 'منتظر اولین خرید'}</h2><p>${waitingMessage}</p></div><div class="wait-hourglass">${queue.status === 'playing' ? '🎱' : '⌛'}</div></div>
@@ -1125,10 +1128,19 @@ async function pollCurrentRoom() {
     const wasJoined = !!roomServerSnapshot?.joined;
     roomServerSnapshot=result.room;
     if(result.room.joined && Array.isArray(result.room.myCards)) roomCards=result.room.myCards;
-    else if(wasJoined && result.room.status==='waiting') {
+    else if(result.room.status==='cancelled') {
       roomCards=[];
       roomCardCount=1;
-      showToast('حداقل ۲ بازیکن در مهلت ثبت‌نام کامل نشد؛ سانس لغو و مبلغ خرید کارت به کیف پولت بازگشت.');
+      const refund = result.room.refund;
+      showToast(refund?.completed
+        ? `مهلت ۲:۳۰ تمام شد؛ سانس تک‌نفره لغو و ${faDigits(refund.amount)} تومان بابت ${faDigits(refund.purchaseCount)} خرید به کیف پولت برگشت.`
+        : 'مهلت خرید تمام شد؛ چون حداقل ۲ بازیکن ثبت‌نام نکردند، سانس لغو شد.');
+      if (currentUser) {
+        try {
+          const me=await apiRequest('/api/auth/me',{method:'GET',headers:{}});
+          if(me.user) applyAuthenticatedUser(me.user);
+        } catch (_) {}
+      }
     }
     roomAllCards = Array.isArray(result.room.allPlayerCards) ? result.room.allPlayerCards : [];
     roomCalledNumbers=Array.isArray(result.room.allCalledNumbers)?result.room.allCalledNumbers:(result.room.calledNumbers||[]);
