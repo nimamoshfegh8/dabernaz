@@ -217,7 +217,7 @@ function renderRoomPurchasePage() {
     <div class="purchase-box"><div class="purchase-box-top"><span class="live-dot"></span> سالن آنلاین <b>${room.code}</b></div>
       <small>تعداد کارت برای این سانس</small><div class="purchase-qty-controls"><button data-action="room-decrease" aria-label="کاهش تعداد کارت" ${joined||selectedCount<=1?'disabled':''}>−</button><b id="roomQty">${faDigits(selectedCount)}</b><button data-action="room-increase" aria-label="افزایش تعداد کارت" ${joined||selectedCount>=5?'disabled':''}>+</button></div>
       <div class="purchase-total"><span>هزینه ورود</span><b>رایگان تا اتصال درگاه</b></div>
-      ${!currentUser ? `<button class="btn btn-primary btn-block" data-page="account">ورود / ثبت‌نام برای بازی</button>` : queue.status==='playing' && joined ? `<button class="btn btn-primary btn-block" data-action="room-open-game">ورود به بازی زنده</button>` : queue.status==='playing' ? `<button class="btn btn-muted btn-block" disabled>سانس در حال اجراست</button>` : joined && waiting ? `<button class="btn btn-muted btn-block" disabled>ثبت‌نام انجام شد؛ منتظر شروع خودکار</button>` : `<button class="btn btn-primary btn-block purchase-join" data-action="room-join-auto">${queue.status==='finished'?'ورود به سانس بعدی':'ورود به صف واقعی'}</button>`}
+      ${!currentUser ? `<button class="btn btn-primary btn-block" data-page="account">ورود / ثبت‌نام برای بازی</button>` : queue.status==='playing' && joined ? `<button class="btn btn-primary btn-block" data-action="room-open-game">ورود به بازی زنده</button>` : queue.status==='playing' ? `<button class="btn btn-muted btn-block" disabled>سانس در حال اجراست</button>` : joined && waiting ? `<button class="btn btn-primary btn-block" data-action="room-add-card" ${roomCards.length>=5 || Number(queue.registrationRemainingMs)<=0 ? "disabled" : ""}>${roomCards.length>=5 ? "سقف ۵ کارت تکمیل شده" : Number(queue.registrationRemainingMs)<=0 ? "مهلت خرید پایان یافته" : "افزودن یک کارت دیگر (رایگان)"}</button>` : `<button class="btn btn-primary btn-block purchase-join" data-action="room-join-auto">${queue.status==='finished'?'ورود به سانس بعدی':'ورود به صف واقعی'}</button>`}
       <small class="purchase-disclaimer">تا زمان تهیه درگاه، ورود رایگان است و هیچ مبلغی دریافت یا جایزه نقدی پرداخت نمی‌شود.</small>
     </div></section>
   <section class="room-wait-panel" id="roomWaitPanel"><div class="wait-panel-heading"><div><span class="eyebrow">ONLINE WAITING ROOM</span><h2>${queue.status==='playing'?'بازی شروع شده':queue.status==='finished'?'سانس پایان یافته':queue.status==='cancelled'?'سانس لغو شد':joined?'ثبت‌نام شدی؛ منتظر پایان مهلت باش':'منتظر اولین خرید'}</h2><p>${queue.status==='playing'?'قرعه‌کشی خودکار در حال اجراست.':queue.status==='finished'?'برندگان ثبت شده‌اند؛ برای سانس بعدی دوباره وارد صف شو.':queue.status==='cancelled'?(queue.refund?.completed?'سانس تک‌نفره لغو شد و خریدت بازپرداخت شد.':'سانس به علت نرسیدن به حداقل دو بازیکن لغو شد.'):queue.registrationDeadline?`شروع خودکار در ${Math.ceil(Math.max(0,queue.registrationRemainingMs||0)/1000)} ثانیه؛ حداقل ۲ بازیکن لازم است.`:'با اولین خرید موفق، مهلت ۲:۳۰ دقیقه‌ای آغاز می‌شود.'}</p></div><div class="wait-hourglass">${queue.status==='playing'?'🎱':'⌛'}</div></div>
@@ -739,6 +739,16 @@ document.addEventListener('click', async event => {
   else if (action === 'rps-next') nextRpsRound();
   else if (action === 'tic-start' || action === 'tic-start-again' || action === 'tic-reset') startTicMatch();
   else if (action === 'tic-move') playTicMove(Number(actionEl.dataset.index));
+  else if (action === 'room-add-card') {
+    try {
+      const result = await apiRequest(`/api/rooms/${activeRoomId}/join`, { method:'POST', body:JSON.stringify({ cardsCount:1 }) });
+      roomServerSnapshot = result.room;
+      roomCards = Array.isArray(result.room.myCards) ? result.room.myCards : [];
+      roomCardCount = roomCards.length || roomCardCount;
+      render();
+      showToast(`یک کارت دیگر ثبت شد؛ مجموع کارت‌های این سانس ${faDigits(roomCards.length)} از ۵ است.`);
+    } catch (error) { showToast(error.message); }
+  }
   else if (action === 'room-increase') { if (roomCardCount < 5) { roomCardCount++; updateRoomCardDisplay(); } else showToast('حداکثر ۵ کارت برای هر حساب مجاز است.'); }
   else if (action === 'room-decrease') { if (roomCardCount > 1) { roomCardCount--; updateRoomCardDisplay(); } }
   else if (action === 'room-show-rules') showRoomQuickRules();
