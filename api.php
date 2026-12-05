@@ -525,7 +525,7 @@ if (preg_match('~^/api/rooms/(room5000|room10000|room20000|room50000)(?:/(join|l
     if ($method==='POST' && $action==='leave') {
         $room=store_update(function (&$db) use ($roomId,$userId) { $room=&$db['rooms'][$roomId];
             if($room['status']==='waiting' && in_array($userId,$room['queue'],true))
-                return ['error'=>'کارت خریداری‌شده قابل لغو یا بازپرداخت نیست.','status'=>409,'room'=>public_room($room,$userId,$db)];
+                return ['error'=>'خروج دستی پس از ثبت خرید ممکن نیست؛ اگر در پایان مهلت فقط یک بازیکن خریده باشد، کل خریدهای او به‌صورت خودکار و فقط یک‌بار بازپرداخت می‌شوند.','status'=>409,'room'=>public_room($room,$userId,$db)];
             return ['room'=>public_room($room,$userId,$db)];
         });
         if(isset($room['error'])) send_json($room['status'],['error'=>$room['error'],'room'=>$room['room']]);
