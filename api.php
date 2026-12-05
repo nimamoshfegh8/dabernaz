@@ -322,6 +322,8 @@ function store_read(callable $callback): mixed {
         }
     }
 
+    $invalidStore = false;
+    $result = null;
     try {
         $db = ['users'=>[], 'rooms'=>[]];
         if (is_file($dbFile)) {
@@ -331,28 +333,35 @@ function store_read(callable $callback): mixed {
             $decoded = is_string($raw) ? json_decode($raw, true) : null;
             if (!is_array($decoded) || json_last_error() !== JSON_ERROR_NONE ||
                 !isset($decoded['users']) || !is_array($decoded['users'])) {
-                send_json(500, ['error'=>'فایل اطلاعات سرور خراب یا ناخواناست؛ برای جلوگیری از حذف اطلاعات، سرویس متوقف شد.']);
+                $invalidStore = true;
+            } else {
+                $db = $decoded;
             }
-            $db = $decoded;
         }
-        $db['users'] = is_array($db['users'] ?? null) ? $db['users'] : [];
-        foreach ($db['users'] as &$storedUser) {
-            if (!isset($storedUser['bingoCoins'])) $storedUser['bingoCoins'] = 0;
-            if (!isset($storedUser['coinTransactions']) || !is_array($storedUser['coinTransactions'])) $storedUser['coinTransactions'] = [];
-            if (!isset($storedUser['stats'])) $storedUser['stats'] = ['gamesPlayed'=>0,'wins'=>0,'points'=>0];
+        if (!$invalidStore) {
+            $db['users'] = is_array($db['users'] ?? null) ? $db['users'] : [];
+            foreach ($db['users'] as &$storedUser) {
+                if (!isset($storedUser['bingoCoins'])) $storedUser['bingoCoins'] = 0;
+                if (!isset($storedUser['coinTransactions']) || !is_array($storedUser['coinTransactions'])) $storedUser['coinTransactions'] = [];
+                if (!isset($storedUser['stats'])) $storedUser['stats'] = ['gamesPlayed'=>0,'wins'=>0,'points'=>0];
+            }
+            unset($storedUser);
+            $db['rooms'] = is_array($db['rooms'] ?? null) ? $db['rooms'] : [];
+            foreach (['room5000','room10000','room20000','room50000'] as $id) {
+                if (!isset($db['rooms'][$id])) $db['rooms'][$id] = fresh_room($id);
+            }
+            $result = $callback($db);
         }
-        unset($storedUser);
-        $db['rooms'] = is_array($db['rooms'] ?? null) ? $db['rooms'] : [];
-        foreach (['room5000','room10000','room20000','room50000'] as $id) {
-            if (!isset($db['rooms'][$id])) $db['rooms'][$id] = fresh_room($id);
-        }
-        return $callback($db);
     } finally {
         if (is_resource($guard)) {
             flock($guard, LOCK_UN);
             fclose($guard);
         }
     }
+    if ($invalidStore) {
+        send_json(500, ['error'=>'فایل اطلاعات سرور خراب یا ناخواناست؛ برای جلوگیری از حذف اطلاعات، سرویس متوقف شد.']);
+    }
+    return $result;
 }
 
 function allow_auth_attempt(string $email): bool {
