@@ -629,15 +629,18 @@ async function main() {
   let refundFault;
   try {
     refundFault = await requestRoom("room10000", { method: "POST", action: "reconcile" });
+    // Keep the injected trigger installed while checking rollback. A Durable
+    // Object alarm may independently retry this due round; keeping the trigger
+    // active prevents that alarm from completing the refund before assertions.
+    assert.equal(refundFault.status, 500, "Injected refund failure must surface as HTTP 500");
+    assert.equal(String(one("SELECT status FROM room_rounds WHERE id='" + soloRoundId + "'").status), "registration_open");
+    assert.equal(Number(one("SELECT balance FROM users WHERE id=" + soloUserId).balance), singleBefore - 20_000);
+    assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_refunds WHERE purchase_id='" + soloPurchaseId + "'").count), 0);
+    assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + soloUserId + " AND type='room_refund' AND round_id='" + soloRoundId + "'").count), 0);
+    assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + soloUserId + " AND operation='room_refund' AND reference_id='" + soloPurchaseId + "'").count), 0);
   } finally {
     query("DROP TRIGGER IF EXISTS ci_fail_room_refund");
   }
-  assert.equal(refundFault.status, 500, "Injected refund failure must surface as HTTP 500");
-  assert.equal(String(one("SELECT status FROM room_rounds WHERE id='" + soloRoundId + "'").status), "registration_open");
-  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + soloUserId).balance), singleBefore - 20_000);
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_refunds WHERE purchase_id='" + soloPurchaseId + "'").count), 0);
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + soloUserId + " AND type='room_refund' AND round_id='" + soloRoundId + "'").count), 0);
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + soloUserId + " AND operation='room_refund' AND reference_id='" + soloPurchaseId + "'").count), 0);
 
   const refundRepairs = await Promise.all(Array.from({ length: 10 }, () =>
     requestRoom("room10000", { method: "POST", action: "reconcile" })
