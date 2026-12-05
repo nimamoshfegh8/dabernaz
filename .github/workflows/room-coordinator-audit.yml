@@ -42,6 +42,22 @@ jobs:
       - name: Install project dependencies
         run: npm ci
 
+      - name: Record historical Wrangler 4.169.1 vulnerability baseline (audit-only, never installed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline_dir="$RUNNER_TEMP/dabernaz-wrangler-4.169.1-historical-audit"
+          mkdir -p "$baseline_dir" test-artifacts
+          printf '%s\\n' '{"private":true,"dependencies":{"wrangler":"4.169.1"}}' > "$baseline_dir/package.json"
+          npm install --prefix "$baseline_dir" --package-lock-only --ignore-scripts --audit=false --fund=false
+          if npm audit --prefix "$baseline_dir" --json > test-artifacts/room-coordinator-wrangler-4.169.1-historical-audit.json; then
+            echo "Historical Wrangler 4.169.1 baseline currently has no npm advisories."
+          else
+            echo "Historical Wrangler 4.169.1 baseline contains advisories; details are preserved in the audit-only JSON report."
+          fi
+          node -e "const r=require('./test-artifacts/room-coordinator-wrangler-4.169.1-historical-audit.json'); const v=r.metadata?.vulnerabilities||{}; console.log(JSON.stringify({version:'4.169.1 (audit-only, not installed)',counts:v,advisories:Object.entries(r.vulnerabilities||{}).map(([name,item])=>({name,severity:item.severity,via:(item.via||[]).map(x=>typeof x==='string'?x:{name:x.name,title:x.title,url:x.url,range:x.range,cwe:x.cwe,cvss:x.cvss?.score}),range:item.range,fixAvailable:item.fixAvailable}))},null,2))"
+          echo "Historical audit lockfile bytes: $(wc -c < "$baseline_dir/package-lock.json")"
+
       - name: Install Wrangler v4 for local-only Cloudflare emulation
         run: |
           npm install --no-save --package-lock=false wrangler@4.171.0
@@ -152,6 +168,7 @@ jobs:
           path: |
             test-artifacts/room-coordinator-smoke.log
             test-artifacts/room-coordinator-npm-audit.json
+            test-artifacts/room-coordinator-wrangler-4.169.1-historical-audit.json
             test-artifacts/room-coordinator-wrangler-audit-package.json
             test-artifacts/room-coordinator-wrangler-audit-package-lock.json
             test-artifacts/api-readonly-contract.log
