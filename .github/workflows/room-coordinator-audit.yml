@@ -156,9 +156,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf 'VOICE_PACK_STATUS=INCOMPLETE\\n' > test-artifacts/voice-pack-status.txt
+          printf 'VOICE_PACK_STATUS=INCOMPLETE\n' > test-artifacts/voice-pack-status.txt
           if node scripts/voice-pack-validation.mjs 2>&1 | tee test-artifacts/voice-pack-validation.log; then
-            printf 'VOICE_PACK_STATUS=COMPLETE\\n' > test-artifacts/voice-pack-status.txt
+            printf 'VOICE_PACK_STATUS=COMPLETE\n' > test-artifacts/voice-pack-status.txt
           else
             echo "Release gate failed: Sage Woman audio must include all 90 validated clips."
             exit 1
