@@ -548,7 +548,7 @@ async function routeApi(req,res,url) {
       return json(res,200,{ok:true,room:publicRoom(room,user.id)});
     }
     if (req.method==='POST' && action==='leave') {
-      if (room.status==='waiting' && room.queue.includes(user.id)) return json(res,409,{error:'کارت خریداری‌شده قابل لغو یا بازپرداخت نیست.',room:publicRoom(room,user.id)});
+      if (room.status==='waiting' && room.queue.includes(user.id)) return json(res,409,{error:'خروج دستی پس از ثبت خرید ممکن نیست؛ اگر در پایان مهلت فقط یک بازیکن خریده باشد، کل خریدهای او به‌صورت خودکار و فقط یک‌بار بازپرداخت می‌شوند.',room:publicRoom(room,user.id)});
       return json(res,200,{ok:true,room:publicRoom(room,user.id)});
     }
   }
