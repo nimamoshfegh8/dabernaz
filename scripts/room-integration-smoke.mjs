@@ -237,7 +237,7 @@ for (const roomId of ['room5000', 'room10000', 'room20000', 'room50000']) {
   assert.equal(afterRelogin.playerCount, 4);
   assert.equal(afterRelogin.cardCount, 20);
 
-  // A purchased place cannot be cancelled or refunded.
+  // A purchased place cannot be manually withdrawn; automatic full refund remains mandatory if its expired round has only one player.
   const beforeLeave = Number((await accountMe(accounts[0])).balance);
   const leaveResponse = await fetch(baseUrl + '/api/rooms/' + roomId + '/leave', {
     method: 'POST',
