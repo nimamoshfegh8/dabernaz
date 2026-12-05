@@ -25,6 +25,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify whitespace and patch formatting against the authorized baseline
+        shell: bash
+        run: git diff --check 39642b0de62dca609f4adc30a87cc65b09ae7dc8...HEAD
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v7

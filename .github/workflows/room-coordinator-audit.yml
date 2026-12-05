@@ -32,6 +32,13 @@ jobs:
     steps:
       - name: Check out the branch under test
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify mission branch whitespace and patch formatting
+        if: github.ref_name == 'test/mission-7c-financial-recovery'
+        shell: bash
+        run: git diff --check 39642b0de62dca609f4adc30a87cc65b09ae7dc8...HEAD
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
