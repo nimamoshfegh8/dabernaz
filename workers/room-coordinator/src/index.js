@@ -1036,7 +1036,7 @@ export class RoomCoordinator extends DurableObject {
     const next = nextRoundRecord ? await this.roundSummary(nextRoundRecord, userId) : null;
 
     const userIsPlaying = Boolean(playing && activeUser);
-    const userIsRegistered = Boolean(!playing && activeUser);
+    const userIsRegistered = Boolean(!playing && (registration || waiting) && activeUser);
     const userIsQueuedNext = Boolean(next?.joined);
     const displayCards = playing
       ? (userIsPlaying ? activeCards.filter((item) => Number(item.userId) === Number(userId)).map((item) => item.card) : (next?.myCards || []))
@@ -1090,7 +1090,7 @@ export class RoomCoordinator extends DurableObject {
     return {
       id: roomId,
       status,
-      joined: playing ? userIsPlaying : (userIsRegistered || userIsQueuedNext),
+      joined: isCancelled || isFinished ? false : (playing ? userIsPlaying : (userIsRegistered || userIsQueuedNext)),
       playerCount,
       queueCount: playerCount,
       cardCount,
