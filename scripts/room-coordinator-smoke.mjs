@@ -587,6 +587,29 @@ async function main() {
   assert.equal(Number(secondIntentLedgerAfterReplay.total), Number(secondIntentLedger.total),
     "A replay must not append another room_purchase ledger entry");
 
+  // Two different idempotency keys from the same account race to add three
+  // cards each. The atomic D1 guard must admit only one request so the account
+  // cannot exceed the five-card per-round maximum under concurrency.
+  const concurrentCardUserId = 910031;
+  const concurrentCardBalance = Number(one("SELECT balance FROM users WHERE id=" + concurrentCardUserId).balance);
+  const concurrentCardPurchases = await Promise.all([
+    requestRoom("room20000", {
+      method:"POST",action:"join",userId:concurrentCardUserId,idempotencyKey:"concurrent-card-limit-a-0001",
+      body:{cardsCount:3,purchaseConfirmed:true}
+    }),
+    requestRoom("room20000", {
+      method:"POST",action:"join",userId:concurrentCardUserId,idempotencyKey:"concurrent-card-limit-b-0001",
+      body:{cardsCount:3,purchaseConfirmed:true}
+    }),
+  ]);
+  assert.deepEqual(concurrentCardPurchases.map(item=>item.status).sort(),[200,409],
+    "Concurrent independent purchases must not bypass the five-card account limit");
+  assert.equal(Number(one("SELECT balance FROM users WHERE id=" + concurrentCardUserId).balance),concurrentCardBalance-60_000,
+    "The losing concurrent card-limit request must not debit the wallet");
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + concurrentCardUserId + " AND room_id='room20000'").count),1);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_cards WHERE user_id=" + concurrentCardUserId + " AND room_id='room20000'").count),3);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + concurrentCardUserId + " AND operation='room_purchase'").count),1);
+
   // Two independent purchase intents race for a wallet that can fund exactly
   // one card. Exactly one may commit; the other must receive HTTP 409, leaving
   // one debit, one purchase, one ledger row and no negative balance.
