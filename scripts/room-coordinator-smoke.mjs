@@ -511,15 +511,32 @@ async function main() {
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE user_id=" + rollbackUserId + " AND type='room_entry'").count), rollbackBefore.transactions + 1);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE user_id=" + rollbackUserId + " AND operation='room_purchase'").count), rollbackBefore.ledger + 1);
 
+  // This room is a long-running idempotency/concurrency fixture, not a timer
+  // acceptance test. Preserve the verified first-purchase deadline separately
+  // in room5000, then extend only this isolated fixture so the 15-second CI
+  // timer cannot expire it while later SQL fault-injection checks are running.
+  const idempotencyRoundId = String(rollbackRetry.data.purchase.roundId);
+  const immutableDeadlineBeforeFixture = Number(one(
+    "SELECT registration_deadline FROM room_rounds WHERE id='" + idempotencyRoundId + "'"
+  ).registration_deadline);
+  assert.ok(immutableDeadlineBeforeFixture > 0);
+  const idempotencyFixtureDeadline = Date.now() + 300_000;
+  query("UPDATE room_rounds SET registration_deadline=" + idempotencyFixtureDeadline +
+    " WHERE id='" + idempotencyRoundId + "' AND status='registration_open'");
+  assert.equal(Number(one("SELECT registration_deadline FROM room_rounds WHERE id='" + idempotencyRoundId + "'").registration_deadline),
+    idempotencyFixtureDeadline, "Long-running idempotency fixture must remain open for its isolated tests");
+
   // Add a second synthetic player before testing a second intent. This keeps the
-  // room eligible to proceed instead of allowing the one-player auto-refund timer
-  // to make the wallet balance change during an idempotency replay assertion.
+  // room eligible to proceed instead of allowing a one-player expiry to race the
+  // wallet replay assertions.
   const idempotencyAnchor = await requestRoom("room20000", {
     method: "POST", action: "join", userId: 910029,
     idempotencyKey: "room-entry-idempotency-anchor-0001",
     body: { cardsCount: 1, purchaseConfirmed: true },
   });
   assert.equal(idempotencyAnchor.status, 200, JSON.stringify(idempotencyAnchor.data));
+  assert.equal(Number(one("SELECT registration_deadline FROM room_rounds WHERE id='" + idempotencyRoundId + "'").registration_deadline),
+    idempotencyFixtureDeadline, "Additional player purchase must not extend the fixed fixture deadline");
 
   // A different idempotency key is a new intent, not a replay of the prior purchase.
   const secondIntentBefore = Number(one("SELECT balance FROM users WHERE id=" + rollbackUserId).balance);
