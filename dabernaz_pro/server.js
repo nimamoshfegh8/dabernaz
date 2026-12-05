@@ -13,7 +13,9 @@ const ROOT = __dirname;
 const PRIVATE_DIR = process.env.DABERNAZ_DATA_DIR || path.join(ROOT, '.private');
 const DB_FILE = path.join(PRIVATE_DIR, 'store.json');
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
-const ROOM_CAPACITY = 20;
+const REGISTRATION_WINDOW_MS = 150_000;
+const MIN_PLAYERS_TO_START = 2;
+const MAX_CARDS_PER_PLAYER = 5;
 const DRAW_INTERVAL_MS = Math.max(20, Number(process.env.DABERNAZ_DRAW_INTERVAL_MS || 3000));
 const ROOM_CONFIG = {
   room5000: { price: 5000 }, room10000: { price: 10000 },
@@ -29,6 +31,7 @@ const MIME = {
 let db = { users: [], sessions: [], rooms: {} };
 let writeChain = Promise.resolve();
 const drawTimers = new Map();
+const registrationTimers = new Map();
 const authAttempts = new Map();
 
 function randomToken(bytes = 32) { return crypto.randomBytes(bytes).toString('base64url'); }
@@ -76,12 +79,24 @@ async function loadDb() {
     await persist();
   }
   for (const id of Object.keys(ROOM_CONFIG)) if (!db.rooms[id]) db.rooms[id] = freshRoom(id);
+  for (const room of Object.values(db.rooms)) {
+    room.registrationStartedAt ??= null;
+    room.registrationDeadline ??= null;
+    room.refunds = room.refunds || {};
+    if (room.status === 'waiting' && room.queue.length && !room.registrationDeadline) {
+      room.registrationStartedAt = Number(room.updatedAt) || Date.now();
+      room.registrationDeadline = room.registrationStartedAt + REGISTRATION_WINDOW_MS;
+    }
+  }
   db.sessions = db.sessions.filter(item => item.expiresAt > Date.now());
   await persist();
-  for (const room of Object.values(db.rooms)) if (room.status === 'playing') startDrawTimer(room.id);
+  for (const room of Object.values(db.rooms)) {
+    if (room.status === 'playing') startDrawTimer(room.id);
+    if (room.status === 'waiting' && room.registrationDeadline) scheduleRoomRegistration(room);
+  }
 }
 function freshRoom(id) {
-  return { id, status:'waiting', queue:[], cardCounts:{}, queuedCards:{}, players:[], calledNumbers:[], winners:{line:null,full:null}, startedAt:null, finishedAt:null, updatedAt:Date.now() };
+  return { id, status:'waiting', queue:[], cardCounts:{}, queuedCards:{}, players:[], calledNumbers:[], winners:{line:null,full:null}, registrationStartedAt:null, registrationDeadline:null, refunds:{}, startedAt:null, finishedAt:null, updatedAt:Date.now() };
 }
 function makeCard() {
   // 3 rows, 9 columns, 5 numbers per row, with every column populated.
@@ -114,13 +129,19 @@ function fullComplete(card, called) {
 function publicRoom(room, userId) {
   const me = room.players.find(p => p.userId === userId) || null;
   const queued = room.queue.includes(userId);
+  const cancelled = room.status === 'cancelled';
+  const refund = cancelled ? (room.refunds?.[userId] || null) : null;
   return {
-    id:room.id, status:room.status, capacity:ROOM_CAPACITY,
-    queueCount:room.status==='waiting' ? room.queue.length : room.players.length,
-    players:room.players.map(p=>({name:p.name,memberId:p.memberId})),
+    id:room.id, status:room.status, capacity:null, minPlayersToStart:MIN_PLAYERS_TO_START, maxCardsPerPlayer:MAX_CARDS_PER_PLAYER,
+    registrationStartedAt:room.registrationStartedAt, registrationDeadline:room.registrationDeadline,
+    registrationRemainingMs:room.registrationDeadline ? Math.max(0,room.registrationDeadline-Date.now()) : null,
+    refund, queueCount:cancelled ? 0 : (room.status==='waiting' ? room.queue.length : room.players.length),
+    playerCount:cancelled ? 0 : (room.status==='waiting' ? room.queue.length : room.players.length),
+    players:cancelled ? [] : room.players.map(p=>({name:p.name,memberId:p.memberId})),
     calledNumbers:room.calledNumbers.slice(-15), allCalledNumbers:room.calledNumbers, drawCount:room.calledNumbers.length,
     latestNumber:room.calledNumbers.at(-1) ?? null, winners:{line:room.winners.line?{name:room.winners.line.name,memberId:room.winners.line.memberId,number:room.winners.line.number,at:room.winners.line.at}:null,full:room.winners.full?{name:room.winners.full.name,memberId:room.winners.full.memberId,number:room.winners.full.number,at:room.winners.full.at}:null},
-    myCards:me ? me.cards : (queued ? (room.queuedCards?.[userId] || []) : []), joined:queued || !!me,
+    myCards:cancelled ? [] : (me ? me.cards : (queued ? (room.queuedCards?.[userId] || []) : [])),
+    joined:cancelled ? false : (queued || !!me),
     startedAt:room.startedAt, finishedAt:room.finishedAt
   };
 }
@@ -158,15 +179,61 @@ function startDrawTimer(roomId) {
   drawTimers.set(roomId,timer);
 }
 function stopDrawTimer(roomId) { const timer=drawTimers.get(roomId); if(timer)clearInterval(timer); drawTimers.delete(roomId); }
+function stopRegistrationTimer(roomId) {
+  const timer = registrationTimers.get(roomId);
+  if (timer) clearTimeout(timer);
+  registrationTimers.delete(roomId);
+}
+function scheduleRoomRegistration(room) {
+  if (!room || room.status !== 'waiting' || !room.registrationDeadline) return;
+  stopRegistrationTimer(room.id);
+  const timer = setTimeout(() => {
+    const current = db.rooms[room.id];
+    if (!current || current.status !== 'waiting') return stopRegistrationTimer(room.id);
+    if (advanceWaitingRoom(current)) persist().catch(error => console.error('Persist registration timeout failed:', error.message));
+  }, Math.max(0, Number(room.registrationDeadline) - Date.now()));
+  registrationTimers.set(room.id, timer);
+}
 function startRoom(room) {
+  if (room.status !== 'waiting' || room.queue.length < MIN_PLAYERS_TO_START) return false;
+  stopRegistrationTimer(room.id);
   room.players = room.queue.map(userId => {
     const user = db.users.find(u=>u.id===userId);
     return { userId, name:user?.name || 'بازیکن', memberId:user?.memberId || '—', cards:room.queuedCards?.[userId] || [makeCard()] };
   });
   room.queue = []; room.queuedCards = {}; room.status = 'playing'; room.calledNumbers = [];
+  room.registrationDeadline = null;
   room.winners = {line:null,full:null}; room.startedAt = Date.now(); room.finishedAt=null; room.updatedAt=Date.now();
   persist().catch(error=>console.error('Persist room start failed:',error.message));
   startDrawTimer(room.id);
+  return true;
+}
+function cancelExpiredSinglePlayerRoom(room) {
+  stopRegistrationTimer(room.id);
+  room.refunds = room.refunds || {};
+  for (const userId of room.queue || []) {
+    const cards = Number(room.cardCounts?.[userId]) || room.queuedCards?.[userId]?.length || 0;
+    room.refunds[userId] = {
+      amount: 0,
+      completed: false,
+      purchaseCount: 0,
+      cards,
+      reason: 'single_player_round_cancelled',
+    };
+  }
+  room.status = 'cancelled';
+  room.queue = [];
+  room.cardCounts = {};
+  room.queuedCards = {};
+  room.players = [];
+  room.finishedAt = Date.now();
+  room.updatedAt = Date.now();
+  return true;
+}
+function advanceWaitingRoom(room) {
+  if (room.status !== 'waiting' || !room.registrationDeadline || Date.now() < Number(room.registrationDeadline)) return false;
+  if (room.queue.length < MIN_PLAYERS_TO_START) return cancelExpiredSinglePlayerRoom(room);
+  return startRoom(room);
 }
 function authenticate(req) {
   const token = parseCookies(req.headers.cookie).dabernaz_session;
@@ -220,9 +287,7 @@ async function routeApi(req,res,url) {
   }
   if (req.method==='POST' && url.pathname==='/api/auth/logout') {
     const token=parseCookies(req.headers.cookie).dabernaz_session;
-    const activeUser=token ? authenticate(req) : null;
     if (token) db.sessions=db.sessions.filter(item=>!safeEqual(item.tokenHash,sha256(token)));
-    if(activeUser) for(const room of Object.values(db.rooms)) if(room.status==='waiting'){room.queue=room.queue.filter(id=>id!==activeUser.id);if(room.queuedCards)delete room.queuedCards[activeUser.id];if(room.cardCounts)delete room.cardCounts[activeUser.id];}
     await persist(); return json(res,200,{ok:true},{'Set-Cookie':cookieOptions(0)});
   }
   if (req.method==='GET' && url.pathname==='/api/auth/me') {
@@ -249,19 +314,28 @@ async function routeApi(req,res,url) {
     if (req.method==='GET' && !action) return json(res,200,{ok:true,room:publicRoom(room,user.id)});
     if (req.method==='POST' && action==='join') {
       const joinBody=await readBody(req);
-      const cardCount=Math.max(1,Math.min(4,Math.floor(Number(joinBody.cardsCount)||1)));
-      if (room.status==='finished') { Object.assign(room,freshRoom(roomId)); }
+      const cardCount=Math.max(1,Math.min(MAX_CARDS_PER_PLAYER,Math.floor(Number(joinBody.cardsCount)||1)));
+      if (room.status==='finished' || room.status==='cancelled') { Object.assign(room,freshRoom(roomId)); }
       if (room.status==='playing') return json(res,409,{error:'این سانس در حال اجراست. بعد از پایان وارد سانس بعدی شو.',room:publicRoom(room,user.id)});
       if (room.queue.includes(user.id)) return json(res,200,{ok:true,room:publicRoom(room,user.id)});
+      if ((Number(room.cardCounts?.[user.id]) || 0) + cardCount > MAX_CARDS_PER_PLAYER) return json(res,409,{error:'هر حساب در هر سانس حداکثر ۵ کارت می‌تواند داشته باشد.'});
       room.cardCounts=room.cardCounts||{}; room.queuedCards=room.queuedCards||{};
-      room.cardCounts[user.id]=cardCount; room.queuedCards[user.id]=Array.from({length:cardCount},()=>makeCard());
-      room.queue.push(user.id); room.updatedAt=Date.now();
-      if (room.queue.length===ROOM_CAPACITY) startRoom(room); else await persist();
+      room.cardCounts[user.id]=(Number(room.cardCounts[user.id]) || 0)+cardCount;
+      room.queuedCards[user.id]=[...(room.queuedCards[user.id] || []), ...Array.from({length:cardCount},()=>makeCard())];
+      if (!room.queue.includes(user.id)) room.queue.push(user.id);
+      room.updatedAt=Date.now();
+      if (!room.registrationStartedAt) {
+        room.registrationStartedAt=Date.now();
+        room.registrationDeadline=room.registrationStartedAt+REGISTRATION_WINDOW_MS;
+        scheduleRoomRegistration(room);
+      }
+      await persist();
       return json(res,200,{ok:true,room:publicRoom(room,user.id)});
     }
     if (req.method==='POST' && action==='leave') {
-      if (room.status==='waiting') { room.queue=room.queue.filter(id=>id!==user.id); if(room.cardCounts) delete room.cardCounts[user.id]; if(room.queuedCards) delete room.queuedCards[user.id]; }
-      await persist(); return json(res,200,{ok:true,room:publicRoom(room,user.id)});
+      const hasCommittedEntry = room.queue.includes(user.id) || room.players.some(player => player.userId === user.id);
+      if (hasCommittedEntry) return json(res,409,{error:'ثبت‌نام انجام‌شده قابل لغو نیست؛ این نمونه رایگان است و بازپرداخت وجه واقعی ندارد.',room:publicRoom(room,user.id)});
+      return json(res,200,{ok:true,room:publicRoom(room,user.id)});
     }
   }
   return json(res,404,{error:'مسیر API پیدا نشد.'});
