@@ -965,6 +965,12 @@ async function main() {
   assert.equal(round1Id, firstRoundId, "Queued round identity must match the injected prize round");
   const completed = await waitForSnapshot("room5000", 910026,
     (room) => (room.recentSessions || []).some((session) => session.roundId === round1Id), 75_000);
+  assert.equal(completed.status, "playing", "The queued round must begin after the first round completes");
+  const playingCountWhenQueuedRoundStarts = Number(
+    one("SELECT COUNT(*) AS count FROM room_rounds WHERE room_id='room5000' AND status='playing'").count
+  );
+  assert.equal(playingCountWhenQueuedRoundStarts, 1,
+    "Exactly one game must be playing at the moment the queued round starts");
   const round1 = one("SELECT id,status,gross_revenue,line_prize_paid,full_prize_paid,site_commission,called_numbers_json,line_winners_json,full_winners_json FROM room_rounds WHERE room_id='room5000' AND sequence=1");
   assert.equal(round1.status, "completed");
   const lineWinners = JSON.parse(round1.line_winners_json);
@@ -1085,10 +1091,18 @@ async function main() {
   assert.equal(completed.status, "playing", "A queued round must start after the current round completes");
   assert.equal(completed.joined, true);
 
-  const playingCount = Number(one("SELECT COUNT(*) AS count FROM room_rounds WHERE room_id='room5000' AND status='playing'").count);
-  assert.equal(playingCount, 1, "Only one game may be playing in a room at a time");
+  // The actual active-round invariant was asserted immediately when the
+  // queued round entered Playing. The 30-second Outbox lease test below can
+  // outlast this accelerated 400ms CI game, so the final snapshot is allowed
+  // to observe that same round already completed.
+  const playingCountAfterOutboxRecovery = Number(
+    one("SELECT COUNT(*) AS count FROM room_rounds WHERE room_id='room5000' AND status='playing'").count
+  );
+  assert.ok(playingCountAfterOutboxRecovery <= 1,
+    "A room must never contain more than one simultaneously playing game");
   const secondRound = one("SELECT status FROM room_rounds WHERE room_id='room5000' AND sequence=2");
-  assert.equal(secondRound.status, "playing", "The oldest ready round must start first");
+  assert.ok(["playing", "completed"].includes(String(secondRound.status)),
+    "The oldest queued round must have started before it can remain playing or finish");
 
   // Verify the append-only database contract is enforced, not merely documented.
   const ledgerRow = one("SELECT id FROM financial_ledger WHERE user_id=910023 AND operation='room_purchase' LIMIT 1");
