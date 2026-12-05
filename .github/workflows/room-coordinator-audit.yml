@@ -48,7 +48,7 @@ jobs:
           set -euo pipefail
           baseline_dir="$RUNNER_TEMP/dabernaz-wrangler-4.169.1-historical-audit"
           mkdir -p "$baseline_dir" test-artifacts
-          printf '%s\\n' '{"private":true,"dependencies":{"wrangler":"4.169.1"}}' > "$baseline_dir/package.json"
+          echo '{"private":true,"dependencies":{"wrangler":"4.169.1"}}' > "$baseline_dir/package.json"
           npm install --prefix "$baseline_dir" --package-lock-only --ignore-scripts --audit=false --fund=false
           if npm audit --prefix "$baseline_dir" --json > test-artifacts/room-coordinator-wrangler-4.169.1-historical-audit.json; then
             echo "Historical Wrangler 4.169.1 baseline currently has no npm advisories."
