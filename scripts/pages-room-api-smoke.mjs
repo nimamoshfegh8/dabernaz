@@ -82,7 +82,7 @@ async function expect(path, status, options = {}) {
   return data;
 }
 async function registerAndLogin(index) {
-  const email = 'pages-room-' + runId + '-' + index + '@example.test';
+  const email = 'pages-room-' + runId + '-' + index + '@example.invalid';
   const registered = await expect('/api/auth/register', 200, {
     method: 'POST', body: { name: 'Pages Room QA ' + index, email, password }
   });

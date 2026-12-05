@@ -96,7 +96,7 @@ try {
   const health = await request('/api/health');
   assert.equal(health.status, 200, 'PHP fallback health endpoint must respond');
 
-  const email = `php-qa-${Date.now()}@example.test`;
+  const email = `php-qa-${Date.now()}@example.invalid`;
   const registered = await request('/api/auth/register', {
     method: 'POST',
     body: { name: 'PHP QA Player', email, password: 'PHP-QA-password-2026!' },
@@ -156,7 +156,7 @@ try {
   // Each request deliberately omits the PHP session cookie. The limiter must
   // therefore be enforced by the server using the client IP + normalized email,
   // not by a browser session that an attacker can rotate.
-  const bruteForceEmail = 'php-rate-limit@example.test';
+  const bruteForceEmail = 'php-rate-limit@example.invalid';
   for (let attempt = 0; attempt < 10; attempt++) {
     const failedLogin = await request('/api/auth/login', {
       method: 'POST',

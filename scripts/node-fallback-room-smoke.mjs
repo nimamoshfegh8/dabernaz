@@ -74,7 +74,7 @@ try {
   await waitForHealth();
   const accounts = [];
   for (let index = 0; index < 5; index++) {
-    const email = 'fallback-' + index + '-' + Date.now() + '@example.test';
+    const email = 'fallback-' + index + '-' + Date.now() + '@example.invalid';
     const { response, data } = await request('/api/auth/register', {
       method: 'POST',
       body: { name: 'Fallback QA ' + index, email, password: 'Dabernaz-QA-2026!' }

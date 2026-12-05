@@ -27,7 +27,7 @@ async function expectStatus(path,status,options={}){
  return data;
 }
 async function register(label){
- const email='manual-wallet-'+runId+'-'+label+'@example.test';
+ const email='manual-wallet-'+runId+'-'+label+'@example.invalid';
  const data=await request('/api/auth/register',{method:'POST',body:{name:'Wallet QA '+label,email,password}});
  const account={email,id:data.user.id,memberId:data.user.memberId};
  const login=await raw('/api/auth/login',{method:'POST',body:{email,password}});
