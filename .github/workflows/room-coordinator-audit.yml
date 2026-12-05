@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out the branch under test
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -41,7 +41,7 @@ jobs:
         run: git diff --check 39642b0de62dca609f4adc30a87cc65b09ae7dc8...HEAD
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -152,25 +152,21 @@ jobs:
       - name: Run PWA and Android release configuration checks
         run: node scripts/pwa-install-smoke.mjs 2>&1 | tee test-artifacts/pwa-install.log
 
-      - name: Record voice audio package readiness without masking a missing release asset
+      - name: Require complete Sage Woman release audio package
         shell: bash
         run: |
-          set -uo pipefail
-          set +e
-          node scripts/voice-pack-validation.mjs > test-artifacts/voice-pack-validation.log 2>&1
-          status=$?
-          set -e
-          cat test-artifacts/voice-pack-validation.log
-          if [ "$status" -ne 0 ]; then
-            echo "Voice audio is a release blocker; the validation failure is recorded, not treated as a passing audio test."
-            printf 'VOICE_PACK_STATUS=INCOMPLETE\n' > test-artifacts/voice-pack-status.txt
+          set -euo pipefail
+          printf 'VOICE_PACK_STATUS=INCOMPLETE\\n' > test-artifacts/voice-pack-status.txt
+          if node scripts/voice-pack-validation.mjs 2>&1 | tee test-artifacts/voice-pack-validation.log; then
+            printf 'VOICE_PACK_STATUS=COMPLETE\\n' > test-artifacts/voice-pack-status.txt
           else
-            printf 'VOICE_PACK_STATUS=COMPLETE\n' > test-artifacts/voice-pack-status.txt
+            echo "Release gate failed: Sage Woman audio must include all 90 validated clips."
+            exit 1
           fi
 
       - name: Upload integration evidence and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dabernaz-room-coordinator-audit
           path: |
@@ -208,10 +204,10 @@ jobs:
       WRANGLER_PERSIST: .wrangler/pages-shared-state
     steps:
       - name: Check out the branch under test
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -320,7 +316,7 @@ jobs:
 
       - name: Upload end-to-end API, Worker, D1 and server logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dabernaz-pages-api-worker-integration
           path: |
@@ -343,7 +339,7 @@ jobs:
       contents: read
     steps:
       - name: Check out the exact workflow commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -369,7 +365,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload source ZIP and checksum
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dabernaz-source-release-candidate
           path: |
