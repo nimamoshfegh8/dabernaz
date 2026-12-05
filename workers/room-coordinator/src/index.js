@@ -9,7 +9,6 @@ const ROOM_CONFIG = Object.freeze({
 const REGISTRATION_WINDOW_MS = 150_000;
 const MIN_PLAYERS = 2;
 const MAX_CARDS_PER_PLAYER = 5;
-const MAX_PLAYERS_PER_ROUND = 20;
 const DRAW_INTERVAL_MS = 3_000;
 const OUTBOX_LEASE_MS = 30_000;
 const OUTBOX_MAX_ATTEMPTS = 20;
@@ -387,7 +386,7 @@ export class RoomCoordinator extends DurableObject {
       playerCount: 0,
       queueCount: 0,
       cardCount: 0,
-      capacity: MAX_PLAYERS_PER_ROUND,
+      capacity: null,
       minPlayersToStart: MIN_PLAYERS,
       maxCardsPerPlayer: MAX_CARDS_PER_PLAYER,
       registrationStartedAt: null,
@@ -475,16 +474,6 @@ export class RoomCoordinator extends DurableObject {
     if (existingCards + cardsCount > MAX_CARDS_PER_PLAYER) {
       throw new RoomError(409, "هر کاربر در هر دور حداکثر ۵ کارت می‌تواند داشته باشد.");
     }
-    const playerCountRow = round
-      ? await this.env.DB.prepare(
-        "SELECT COUNT(*) AS count FROM room_round_players WHERE round_id=?"
-      ).bind(round.id).first()
-      : { count: 0 };
-    const playerCount = Number(playerCountRow?.count) || 0;
-    if (existingCards === 0 && playerCount >= MAX_PLAYERS_PER_ROUND) {
-      throw new RoomError(409, "ظرفیت ۲۰ بازیکن این دور تکمیل شده است.");
-    }
-
     const sequenceRow = isNewRound
       ? await this.env.DB.prepare(
         "SELECT COALESCE(MAX(sequence),0)+1 AS sequence FROM room_rounds WHERE room_id=?"
@@ -493,9 +482,8 @@ export class RoomCoordinator extends DurableObject {
     const sequence = Number(sequenceRow?.sequence) || 1;
     const deadline = now + registrationWindowMs(this.env);
     const cards = Array.from({ length: cardsCount }, () => makeCard());
-    // Debit only while the same registration window still accepts a
-    // purchase. A deadline/capacity race must not leave money debited without
-    // a corresponding durable purchase.
+    // Debit only while the original fixed registration window still accepts a
+    // purchase. A deadline race must not leave money debited without a durable purchase.
     const debit = isNewRound
       ? this.env.DB.prepare(
         "UPDATE users SET balance=balance-? WHERE id=? AND balance>=? " +
@@ -505,9 +493,8 @@ export class RoomCoordinator extends DurableObject {
         "UPDATE users SET balance=balance-? WHERE id=? AND balance>=? " +
         "AND EXISTS (SELECT 1 FROM room_rounds r WHERE r.id=? AND r.room_id=? " +
         "AND r.status='registration_open' AND r.registration_deadline>? " +
-        "AND (EXISTS (SELECT 1 FROM room_round_players p WHERE p.round_id=r.id AND p.user_id=?) " +
-        "OR (SELECT COUNT(*) FROM room_round_players p WHERE p.round_id=r.id)<?))"
-      ).bind(amount, userId, amount, roundId, roomId, now, userId, MAX_PLAYERS_PER_ROUND);
+        "AND EXISTS (SELECT 1 FROM room_round_players p WHERE p.round_id=r.id AND p.user_id=?))"
+      ).bind(amount, userId, amount, roundId, roomId, now, userId);
     const statements = [debit];
 
     if (isNewRound) {
@@ -1079,9 +1066,21 @@ export class RoomCoordinator extends DurableObject {
     const gross = Number(registrationRound?.gross_revenue ?? displayRound.gross_revenue) || 0;
     const registrationDeadline = registrationRound ? Number(registrationRound.registration_deadline) : null;
     const isFinished = !playing && !registration && !waiting && latest?.status === "completed";
-    const status = playing ? "playing" : isFinished ? "finished" : "waiting";
-    const playerCount = Number(queuePlayers?.count ?? activePlayers.results?.length ?? 0) || 0;
-    const cardCount = Number(queueCards?.count ?? activeCards.length) || 0;
+    const isCancelled = !playing && !registration && !waiting &&
+      (latest?.status === "cancelled" || latest?.status === "refunded");
+    const status = playing ? "playing" : isFinished ? "finished" : isCancelled ? "cancelled" : "waiting";
+    const refund = isCancelled && latest?.status === "refunded" && Number(userId) > 0
+      ? await this.env.DB.prepare(
+        "SELECT COUNT(*) AS purchase_count,COALESCE(SUM(amount),0) AS amount " +
+        "FROM room_refunds WHERE round_id=? AND user_id=?"
+      ).bind(latest.id, userId).first()
+      : null;
+    const playerCount = isCancelled || isFinished
+      ? 0
+      : Number(queuePlayers?.count ?? activePlayers.results?.length ?? 0) || 0;
+    const cardCount = isCancelled || isFinished
+      ? 0
+      : Number(queueCards?.count ?? activeCards.length) || 0;
 
     const recent = await this.env.DB.prepare(
       "SELECT round_id,room_id,total_players,total_cards,gross_revenue,line_prize_paid,full_prize_paid,site_commission," +
@@ -1095,7 +1094,7 @@ export class RoomCoordinator extends DurableObject {
       playerCount,
       queueCount: playerCount,
       cardCount,
-      capacity: MAX_PLAYERS_PER_ROUND,
+      capacity: null,
       minPlayersToStart: MIN_PLAYERS,
       maxCardsPerPlayer: MAX_CARDS_PER_PLAYER,
       registrationStartedAt: registrationRound ? Number(registrationRound.registration_started_at) : null,
@@ -1113,14 +1112,20 @@ export class RoomCoordinator extends DurableObject {
         commissionPercent: 15,
       },
       roundId: displayRound.id,
-      myCards: displayCards,
-      allPlayerCards,
+      refund: refund ? {
+        amount: Number(refund.amount) || 0,
+        purchaseCount: Number(refund.purchase_count) || 0,
+        completed: Number(refund.purchase_count) > 0 && Number(refund.amount) > 0,
+      } : null,
+      currentRoundStatus: displayRound.status,
+      myCards: isCancelled ? [] : displayCards,
+      allPlayerCards: isCancelled || isFinished ? [] : allPlayerCards,
       calledNumbers: called.slice(-15),
       allCalledNumbers: called,
       drawCount: called.length,
       latestNumber: called.length ? called[called.length - 1] : null,
       winners: { line, full },
-      players: (activePlayers.results || []).map((player) => ({
+      players: (isCancelled || isFinished ? [] : (activePlayers.results || [])).map((player) => ({
         name: String(player.username_snapshot || "بازیکن"),
         memberId: String(player.member_id_snapshot || ""),
         cardCount: Number(player.cards_count) || 0,
