@@ -90,11 +90,15 @@ jobs:
           php-version: '8.2'
           coverage: none
 
-      - name: Check Worker and integration test syntax
+      - name: Check Worker, demo prototype and integration test syntax
         run: |
           npm run check
+          node --check dabernaz_pro/server.js
+          node --check dabernaz_pro/app.js
           for script in \
             scripts/room-coordinator-smoke.mjs \
+            scripts/room-integration-smoke.mjs \
+            scripts/pages-room-api-smoke.mjs \
             scripts/api-readonly-contract-smoke.mjs \
             scripts/security-headers-smoke.mjs \
             scripts/node-fallback-guard-smoke.mjs \
