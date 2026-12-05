@@ -22,6 +22,24 @@ android/.idea/
 *.jks
 *.keystore
 
+# Local database files, backups, dumps and exported archives
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.sql
+*.bak
+*.backup
+*.dump
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*-wal
+*-shm
+backup/
+backups/
+
 # Generated test and local Cloudflare state
 playwright-report/
 test-results/

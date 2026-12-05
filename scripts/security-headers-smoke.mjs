@@ -5,8 +5,28 @@ const headers = await readFile(new URL('../_headers', import.meta.url), 'utf8');
 const build = await readFile(new URL('../build-pages.mjs', import.meta.url), 'utf8');
 const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const install = await readFile(new URL('../install.html', import.meta.url), 'utf8');
+const gitignore = await readFile(new URL('../.gitignore', import.meta.url), 'utf8');
+const htaccess = await readFile(new URL('../.htaccess', import.meta.url), 'utf8');
 
 assert.match(headers, /Content-Security-Policy:/);
+
+// Repository and Apache hosting must not expose local databases, backups,
+// dumps, SQLite journals, or exported archives.
+for (const pattern of [
+  '*.sqlite', '*.sqlite-*', '*.sqlite3', '*.db', '*.sql',
+  '*.bak', '*.backup', '*.dump', '*.zip', '*.tar', '*.tar.gz',
+  '*.tgz', '*-wal', '*-shm', 'backup/', 'backups/'
+]) {
+  assert.ok(gitignore.includes(pattern), '.gitignore must exclude ' + pattern);
+}
+assert.match(htaccess, /backup\|backups\|test-artifacts/,
+  '.htaccess must deny backup and local test artifact directories');
+for (const extension of ['zip', 'backup', 'dump', 'bak', 'tar', 'tgz', 'gz', 'p12']) {
+  assert.ok(htaccess.includes(extension), '.htaccess must deny .' + extension + ' files');
+}
+assert.match(htaccess, /sqlite3\|db\)\-\(wal\|shm\)/,
+  '.htaccess must deny SQLite and database WAL/SHM sidecars');
+
 const csp = headers.split('\n').find(line => line.trim().startsWith('Content-Security-Policy:')) || '';
 for (const directive of [
   "default-src 'self'",
