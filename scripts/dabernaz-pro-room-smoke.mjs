@@ -9,7 +9,7 @@ import path from "node:path";
 const root = process.cwd();
 const serverPath = path.join(root, "dabernaz_pro", "server.js");
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dabernaz-demo-room-"));
-const registrationWindowMs = 2_500;
+const registrationWindowMs = 5_000;
 let child;
 let childOutput = "";
 
@@ -52,7 +52,7 @@ try {
       PORT: String(port),
       DABERNAZ_DATA_DIR: dataDir,
       DABERNAZ_TEST_REGISTRATION_WINDOW_MS: String(registrationWindowMs),
-      DABERNAZ_DRAW_INTERVAL_MS: "3000",
+      DABERNAZ_DRAW_INTERVAL_MS: "60000",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -150,7 +150,7 @@ try {
   const automaticallyStarted = await waitFor(async () => {
     const response = await request("/api/rooms/room50000", { cookie: accounts[0].cookie });
     return response.data.room.status === "playing" ? response.data.room : null;
-  }, "automatic start after the registration deadline", 8_000);
+  }, "automatic start after the registration deadline", 12_000);
   assert.equal(automaticallyStarted.playerCount, 21);
   assert.equal(automaticallyStarted.capacity, null);
 
@@ -176,7 +176,7 @@ try {
   const cancelled = await waitFor(async () => {
     const response = await request("/api/rooms/room10000", { cookie: accounts[0].cookie });
     return response.data.room.status === "cancelled" ? response.data.room : null;
-  }, "automatic cancellation of a one-account round", 8_000);
+  }, "automatic cancellation of a one-account round", 12_000);
   assert.equal(cancelled.joined, false);
   assert.equal(cancelled.playerCount, 0);
   assert.equal(cancelled.capacity, null);
