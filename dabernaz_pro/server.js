@@ -13,7 +13,10 @@ const ROOT = __dirname;
 const PRIVATE_DIR = process.env.DABERNAZ_DATA_DIR || path.join(ROOT, '.private');
 const DB_FILE = path.join(PRIVATE_DIR, 'store.json');
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
-const REGISTRATION_WINDOW_MS = 150_000;
+const testRegistrationWindow = Number(process.env.DABERNAZ_TEST_REGISTRATION_WINDOW_MS);
+const REGISTRATION_WINDOW_MS = process.env.NODE_ENV === 'test' &&
+  Number.isInteger(testRegistrationWindow) && testRegistrationWindow >= 50 && testRegistrationWindow < 150_000
+  ? testRegistrationWindow : 150_000;
 const MIN_PLAYERS_TO_START = 2;
 const MAX_CARDS_PER_PLAYER = 5;
 const DRAW_INTERVAL_MS = Math.max(20, Number(process.env.DABERNAZ_DRAW_INTERVAL_MS || 3000));
@@ -371,5 +374,5 @@ const server=http.createServer(async (req,res)=>{
 });
 
 loadDb().then(()=>server.listen(PORT,HOST,()=>console.log(`Dabernaz server listening on ${HOST}:${PORT}`))).catch(error=>{console.error('Startup failed:',error);process.exit(1);});
-process.on('SIGINT',()=>{for(const id of drawTimers.keys())stopDrawTimer(id);server.close(()=>process.exit(0));});
-process.on('SIGTERM',()=>{for(const id of drawTimers.keys())stopDrawTimer(id);server.close(()=>process.exit(0));});
+process.on('SIGINT',()=>{for(const id of drawTimers.keys())stopDrawTimer(id);for(const id of registrationTimers.keys())stopRegistrationTimer(id);server.close(()=>process.exit(0));});
+process.on('SIGTERM',()=>{for(const id of drawTimers.keys())stopDrawTimer(id);for(const id of registrationTimers.keys())stopRegistrationTimer(id);server.close(()=>process.exit(0));});
