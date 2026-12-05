@@ -4,7 +4,9 @@ on:
   push:
     branches:
       - test/playwright-audit
+      - test/mission-7c-financial-recovery
       - release/dabernaz-hardening
+      - security/mission-dependency-audit
   pull_request:
     branches:
       - main
@@ -41,7 +43,22 @@ jobs:
         run: npm ci
 
       - name: Install Wrangler v4 for local-only Cloudflare emulation
-        run: npm install --no-save --package-lock=false wrangler@4.168.0
+        run: |
+          npm install --no-save --package-lock=false wrangler@4.171.0
+          test "$(node -p "require('./node_modules/wrangler/package.json').version")" = "4.171.0"
+          mkdir -p test-artifacts
+          audit_dir="$RUNNER_TEMP/dabernaz-room-coordinator-wrangler-audit"
+          mkdir -p "$audit_dir"
+          printf '%s\n' '{"private":true,"dependencies":{"wrangler":"4.171.0"}}' > "$audit_dir/package.json"
+          npm install --prefix "$audit_dir" --package-lock-only --ignore-scripts --audit=false --fund=false
+          if npm audit --prefix "$audit_dir" --json > test-artifacts/room-coordinator-npm-audit.json; then
+            echo "Isolated Wrangler dependency audit completed without command-level findings."
+          else
+            echo "npm audit returned non-zero; severity gate will inspect its isolated lockfile report."
+          fi
+          cp "$audit_dir/package.json" test-artifacts/room-coordinator-wrangler-audit-package.json
+          cp "$audit_dir/package-lock.json" test-artifacts/room-coordinator-wrangler-audit-package-lock.json
+          node scripts/dependency-audit-gate.mjs test-artifacts/room-coordinator-npm-audit.json "$audit_dir/package-lock.json"
 
       - name: Set up PHP CLI for isolated fallback tests
         uses: shivammathur/setup-php@v2
@@ -132,7 +149,22 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dabernaz-room-coordinator-audit
-          path: test-artifacts/
+          path: |
+            test-artifacts/room-coordinator-smoke.log
+            test-artifacts/room-coordinator-npm-audit.json
+            test-artifacts/room-coordinator-wrangler-audit-package.json
+            test-artifacts/room-coordinator-wrangler-audit-package-lock.json
+            test-artifacts/api-readonly-contract.log
+            test-artifacts/security-headers.log
+            test-artifacts/node-fallback-guard.log
+            test-artifacts/node-fallback-room.log
+            test-artifacts/php-fallback.log
+            test-artifacts/tournament-rules.log
+            test-artifacts/game-ui.log
+            test-artifacts/voice-ui.log
+            test-artifacts/pwa-install.log
+            test-artifacts/voice-pack-validation.log
+            test-artifacts/voice-pack-status.txt
           if-no-files-found: warn
           retention-days: 14
 
@@ -161,7 +193,20 @@ jobs:
       - name: Install project dependencies and local Wrangler
         run: |
           npm ci
-          npm install --no-save --package-lock=false wrangler@4.168.0
+          npm install --no-save --package-lock=false wrangler@4.171.0
+          test "$(node -p "require('./node_modules/wrangler/package.json').version")" = "4.171.0"
+          audit_dir="$RUNNER_TEMP/dabernaz-pages-wrangler-audit"
+          mkdir -p "$audit_dir"
+          printf '%s\n' '{"private":true,"dependencies":{"wrangler":"4.171.0"}}' > "$audit_dir/package.json"
+          npm install --prefix "$audit_dir" --package-lock-only --ignore-scripts --audit=false --fund=false
+          if npm audit --prefix "$audit_dir" --json > "$RUNNER_TEMP/dabernaz-pages-npm-audit.json"; then
+            echo "Isolated Wrangler dependency audit completed without command-level findings."
+          else
+            echo "npm audit returned non-zero; severity gate will inspect its isolated lockfile report."
+          fi
+          cp "$audit_dir/package.json" "$RUNNER_TEMP/dabernaz-pages-wrangler-audit-package.json"
+          cp "$audit_dir/package-lock.json" "$RUNNER_TEMP/dabernaz-pages-wrangler-audit-package-lock.json"
+          node scripts/dependency-audit-gate.mjs "$RUNNER_TEMP/dabernaz-pages-npm-audit.json" "$audit_dir/package-lock.json"
 
       - name: Set up PHP CLI for fallback guard
         uses: shivammathur/setup-php@v2
@@ -258,6 +303,9 @@ jobs:
             ${{ runner.temp }}/dabernaz-pages-health.json
             ${{ runner.temp }}/dabernaz-pages-api.log
             ${{ runner.temp }}/dabernaz-room-worker.log
+            ${{ runner.temp }}/dabernaz-pages-npm-audit.json
+            ${{ runner.temp }}/dabernaz-pages-wrangler-audit-package.json
+            ${{ runner.temp }}/dabernaz-pages-wrangler-audit-package-lock.json
           if-no-files-found: warn
           retention-days: 14
 

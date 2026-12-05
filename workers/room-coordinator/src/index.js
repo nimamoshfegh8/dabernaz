@@ -891,7 +891,7 @@ export class RoomCoordinator extends DurableObject {
     ).bind(roomId, OUTBOX_MAX_ATTEMPTS, now, now).run();
 
     const rows = await this.env.DB.prepare(
-      "SELECT id,attempts FROM room_outbox WHERE room_id=? " +
+      "SELECT id,event_id,attempts FROM room_outbox WHERE room_id=? " +
       "AND attempts<? AND next_attempt_at<=? " +
       "AND (status='pending' OR (status='processing' AND COALESCE(lease_until,0)<=?)) " +
       "ORDER BY id ASC LIMIT 50"
@@ -918,6 +918,17 @@ export class RoomCoordinator extends DurableObject {
 
       if (Number(claim?.meta?.changes || 0) !== 1) {
         continue;
+      }
+
+      // A single, explicitly named CI-only fault point models a process crash
+      // after the durable claim/lease has committed and before acknowledgement.
+      // It is inert in every non-diagnostic runtime and only fires on attempt 1.
+      if (
+        this.env.DABERNAZ_TEST_DIAGNOSTICS === "1" &&
+        String(this.env.DABERNAZ_TEST_OUTBOX_CRASH_EVENT_ID || "") === String(event.event_id) &&
+        previousAttempts === 0
+      ) {
+        throw new Error("CI fault injection: simulated Worker crash after Outbox claim");
       }
 
       try {
