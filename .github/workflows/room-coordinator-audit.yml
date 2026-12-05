@@ -97,6 +97,7 @@ jobs:
           node --check dabernaz_pro/app.js
           for script in \
             scripts/room-coordinator-smoke.mjs \
+            scripts/dabernaz-pro-room-smoke.mjs \
             scripts/room-integration-smoke.mjs \
             scripts/pages-room-api-smoke.mjs \
             scripts/api-readonly-contract-smoke.mjs \
@@ -112,6 +113,9 @@ jobs:
             node --check "$script"
           done
           php -l api.php
+
+      - name: Test legacy demo timed rooms with isolated temporary storage
+        run: node scripts/dabernaz-pro-room-smoke.mjs
 
       - name: Run isolated D1 and Durable Object integration tests
         shell: bash
