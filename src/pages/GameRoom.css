@@ -542,26 +542,33 @@
   color: #ff3548;
 }
 
-.gr-progress {
-  height: 12px;
-  margin-top: 8px;
-  overflow: hidden;
-  border: 1px solid #3b404c;
-  border-radius: 12px;
-  background: #121820;
+.gr-room-details {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  text-align: right;
 }
 
-.gr-progress span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #ff3648, #b00013);
-  box-shadow: 0 0 10px #ff172d;
+.gr-room-details div {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid #3d1820;
+  border-radius: 8px;
+  background: #090708;
+  font-size: 10px;
 }
 
-.gr-room-sold {
-  margin-top: 5px;
-  font-size: 12px;
+.gr-room-details span {
+  color: #aeb2c0;
+  flex: 0 0 auto;
+}
+
+.gr-room-details strong {
+  color: #ff6674;
+  text-align: left;
 }
 
 .gr-prize {

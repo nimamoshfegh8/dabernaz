@@ -955,4 +955,4 @@ for (const account of accounts) {
 }
 await request('/api/auth/logout', { account: outsider, method: 'POST', body: {} });
 
-console.log('PASS: Daberna uncapped rooms, minimum-five-player policy, 150-second first-purchase timer, per-account five-card limit, deadline/late-purchase enforcement, prize calculations, simultaneous winners and history; referrals; support tickets; tournaments; server-authoritative mini-games.');
+console.log('PASS: Daberna uncapped rooms, minimum-two-player room start, separate five-player tournament minimum, 150-second first-purchase timer, per-account five-card limit, deadline/late-purchase enforcement, prize calculations, simultaneous winners and history; referrals; support tickets; tournaments; server-authoritative mini-games.');

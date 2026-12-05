@@ -6,6 +6,7 @@ const portal = await readFile(new URL('../admin/index.html', import.meta.url), '
 const redirects = await readFile(new URL('../_redirects', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const api = await readFile(new URL('../functions/api/[[path]].js', import.meta.url), 'utf8');
+const legacyGameRoom = await readFile(new URL('../src/pages/GameRoom.jsx', import.meta.url), 'utf8');
 
 assert.match(app, /rpsMatch\.awaitingNext\s*&&\s*lastRound/,
   'RPS must show the next-round button only while awaiting the player confirmation');
@@ -38,7 +39,23 @@ assert.match(roomCopy, /فقط یک حساب خریده باشد|سانس تک�
 assert.match(roomCopy, /بازپرداخت خودکار|به کیف پول/,
   'the room UI must explain the full single-player refund');
 assert.doesNotMatch(roomCopy, /ظرفیت ۲۰|حداکثر ۲۰ نفر|۲۰ بازیکن|20-player cap|20 players/,
-  'the room UI must not reintroduce the retired twenty-player limit');
+  'the primary room UI must not reintroduce the retired twenty-player limit');
+assert.match(legacyGameRoom, /ظرفیت بازیکنان:\s*<strong>نامحدود<\/strong>/,
+  'the legacy React lobby must visibly describe uncapped room participation');
+assert.match(legacyGameRoom, /۱۵۰ ثانیه.*اولین خرید موفق[\s\S]*?خریدهای بعدی آن را تمدید نمی‌کنند/,
+  'the legacy React rules must use one fixed first-successful-purchase deadline');
+assert.match(legacyGameRoom, /حداقل ۲ حساب یکتا/,
+  'the legacy React rules must require two distinct accounts before auto-start');
+assert.match(legacyGameRoom, /تمام خریدهایش دقیقاً یک‌بار به‌طور کامل بازپرداخت می‌شود/,
+  'the legacy React rules must disclose a full exactly-once single-account refund');
+assert.doesNotMatch(legacyGameRoom, /capacity\s*:\s*20|room\.capacity|room\.sold|gr-progress|gr-room-sold/,
+  'the legacy React room cards must not display or enforce a twenty-player cap');
+assert.match(legacyGameRoom, /خرید، پرداخت و بازپرداخت واقعی در آن اجرا نمی‌شود/,
+  'the legacy React page must not claim to process real money');
+assert.match(api, /CREATE TABLE IF NOT EXISTS game_rooms\s*\([\s\S]*?capacity INTEGER,/,
+  'the unused legacy game_rooms schema must not create a fixed default capacity');
+assert.doesNotMatch(api, /capacity INTEGER NOT NULL DEFAULT 20/,
+  'the Pages API schema must not retain the retired default twenty-room capacity');
 assert.match(app, /room5000[\s\S]*?room10000[\s\S]*?room20000[\s\S]*?room50000/,
   'all four price-tier room IDs must remain available');
 assert.match(app, /id="homePoints"/,

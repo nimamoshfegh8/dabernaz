@@ -178,7 +178,7 @@ async function ensureSchema(db) {
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     entry_fee INTEGER NOT NULL,
-    capacity INTEGER NOT NULL DEFAULT 20,
+    capacity INTEGER,
     status TEXT NOT NULL DEFAULT 'waiting',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`).run();

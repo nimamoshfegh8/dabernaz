@@ -7,8 +7,6 @@ const rooms = [
     id: 1,
     title: "اتاق برنزی",
     price: 5000,
-    sold: 5,
-    capacity: 20,
     prize: 80000,
     color: "bronze",
   },
@@ -16,8 +14,6 @@ const rooms = [
     id: 2,
     title: "اتاق نقره‌ای",
     price: 10000,
-    sold: 5,
-    capacity: 20,
     prize: 160000,
     color: "silver",
   },
@@ -25,8 +21,6 @@ const rooms = [
     id: 3,
     title: "اتاق طلایی",
     price: 20000,
-    sold: 12,
-    capacity: 20,
     prize: 320000,
     color: "gold",
   },
@@ -34,8 +28,6 @@ const rooms = [
     id: 4,
     title: "اتاق ویژه",
     price: 50000,
-    sold: 18,
-    capacity: 20,
     prize: 800000,
     color: "purple",
   },
@@ -180,7 +172,7 @@ export default function GameRoom() {
         <section className="gr-rules">
           <h3>📋 قوانین بازی</h3>
           <p>تعداد بازیکنان اتاق محدود نیست و هر حساب در هر دور حداکثر ۵ کارت می‌خرد.</p>
-          <p>مهلت ثابت ۱۵۰ ثانیه از اولین خرید موفق شروع می‌شود و خریدهای بعدی آن را تمدید نمی‌کنند؛ در پایان با حداقل ۲ حساب یکتا بازی شروع می‌شود و اگر فقط یک حساب خریده باشد، دور لغو و تمام خریدهایش کامل بازپرداخت می‌شود.</p>
+          <p>در نسخه اصلی، مهلت ثابت ۱۵۰ ثانیه (۲ دقیقه و ۳۰ ثانیه) از اولین خرید موفق آغاز می‌شود و خریدهای بعدی آن را تمدید نمی‌کنند. در پایان، با خرید معتبر حداقل ۲ حساب یکتا بازی خودکار شروع می‌شود؛ اگر فقط یک حساب خریده باشد، سانس لغو و مبلغ تمام خریدهایش دقیقاً یک‌بار به‌طور کامل بازپرداخت می‌شود.</p>
           <p>هر ۳ ثانیه یک شماره اعلام می‌شود؛ ابتدا برنده خط و سپس برنده کارت کامل مشخص می‌شود.</p>
         </section>
       )}
@@ -222,19 +214,14 @@ export default function GameRoom() {
               </div>
 
               <div className="gr-room-capacity">
-                ظرفیت: <strong>{money(room.sold)}</strong> / {money(room.capacity)}
+                ظرفیت بازیکنان: <strong>نامحدود</strong>
               </div>
 
-              <div className="gr-progress">
-                <span
-                  style={{
-                    width: `${(room.sold / room.capacity) * 100}%`,
-                  }}
-                />
-              </div>
-
-              <div className="gr-room-sold">
-                {money(room.sold)} / {money(room.capacity)}
+              <div className="gr-room-details">
+                <div><span>شروع مهلت</span><strong>اولین خرید موفق</strong></div>
+                <div><span>زمان ثابت</span><strong>۲ دقیقه و ۳۰ ثانیه</strong></div>
+                <div><span>شرط شروع</span><strong>۲ حساب یکتا</strong></div>
+                <div><span>سقف هر حساب</span><strong>۵ کارت</strong></div>
               </div>
 
               <div className="gr-prize">
@@ -281,7 +268,7 @@ export default function GameRoom() {
         </div>
 
         <p className="gr-demo-note">
-          اطلاعات برندگان در این نسخه نمایشی است.
+          این صفحه فقط نمایشی است؛ خرید، پرداخت و بازپرداخت واقعی در آن اجرا نمی‌شود. اطلاعات برندگان نیز نمونه‌ای است.
         </p>
       </section>
 
