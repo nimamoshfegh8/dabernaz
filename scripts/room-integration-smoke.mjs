@@ -104,7 +104,7 @@ assert.ok(
 );
 
 for (let index = 0; index < 8; index++) {
-  const email = 'qa-' + runId + '-' + (index + 1) + '@example.test';
+  const email = 'qa-' + runId + '-' + (index + 1) + '@example.invalid';
   const registered = await request('/api/auth/register', {
     method: 'POST',
     body: { name: 'QA Player ' + (index + 1), email, password },
@@ -114,7 +114,7 @@ for (let index = 0; index < 8; index++) {
   accounts.push({ email, id: registered.user.id, memberId: registered.user.memberId });
 }
 
-const emailPrefix = 'qa-' + runId + '-%@example.test';
+const emailPrefix = 'qa-' + runId + '-%@example.invalid';
 execFileSync('wrangler', [
   'd1', 'execute', 'dabernaz-ci', '--local',
   '--persist-to', '.wrangler/test-state',
@@ -134,7 +134,7 @@ for (const account of accounts) {
   assert.equal(Number((await accountMe(account)).balance), startingBalance);
 }
 
-const outsiderEmail = 'qa-' + runId + '-outsider@example.test';
+const outsiderEmail = 'qa-' + runId + '-outsider@example.invalid';
 const outsiderRegistered = await request('/api/auth/register', {
   method: 'POST', body: { name: 'QA Outsider', email: outsiderEmail, password },
 });
@@ -505,7 +505,7 @@ for (let index = 0; index < 5; index++) {
     method: 'POST',
     body: {
       name: 'QA Referral ' + (index + 1),
-      email: 'ref-' + runId + '-' + (index + 1) + '@example.test',
+      email: 'ref-' + runId + '-' + (index + 1) + '@example.invalid',
       password,
       referralCode: 'DABERNAZ' + accounts[0].memberId,
     },
