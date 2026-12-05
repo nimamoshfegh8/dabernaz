@@ -663,7 +663,12 @@ async function main() {
   } finally { query("DROP TRIGGER IF EXISTS ci_fail_room_refund"); }
   const repairs=await Promise.all(Array.from({length:10},()=>requestRoom("room10000",{method:"POST",action:"reconcile"})));
   assert.deepEqual(repairs.map(x=>x.status),Array(10).fill(200));
-  await waitForSnapshot("room10000",soloUserId,room=>room.currentRoundStatus==="refunded",10_000);
+  const repairedSoloSnapshot = await waitForSnapshot("room10000",soloUserId,
+    room=>room.status==="cancelled" && room.currentRoundStatus==="refunded" && room.refund?.completed===true,10_000);
+  assert.equal(repairedSoloSnapshot.joined,false,
+    "A refunded/cancelled round must no longer report the former player as joined");
+  assert.equal(Number(repairedSoloSnapshot.refund.amount),30_000);
+  assert.equal(Number(repairedSoloSnapshot.refund.purchaseCount),2);
   assert.equal(Number(one("SELECT balance FROM users WHERE id=" + soloUserId).balance),soloBalanceBefore);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_refunds WHERE round_id='" + soloRoundId + "'").count),2);
   assert.equal(Number(one("SELECT SUM(amount) AS total FROM room_refunds WHERE round_id='" + soloRoundId + "'").total),30_000);
@@ -682,6 +687,8 @@ async function main() {
   const cancelled=await waitForSnapshot("room10000",soloUserId,room=>room.status==="cancelled"&&room.currentRoundStatus==="refunded"&&room.refund?.completed===true,30_000,180);
   assert.equal(Number(cancelled.refund.amount),30_000);
   assert.equal(Number(cancelled.refund.purchaseCount),1);
+  assert.equal(cancelled.joined,false,
+    "The user must no longer appear joined after automatic cancellation/refund");
   assert.equal(Number(one("SELECT balance FROM users WHERE id=" + soloUserId).balance),automaticBefore);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_refunds WHERE round_id='" + automaticRoundId + "'").count),1);
   const retry=await requestRoom("room10000",{method:"POST",action:"reconcile"});
