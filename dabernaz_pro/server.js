@@ -314,10 +314,13 @@ async function routeApi(req,res,url) {
     if (req.method==='GET' && !action) return json(res,200,{ok:true,room:publicRoom(room,user.id)});
     if (req.method==='POST' && action==='join') {
       const joinBody=await readBody(req);
-      const cardCount=Math.max(1,Math.min(MAX_CARDS_PER_PLAYER,Math.floor(Number(joinBody.cardsCount)||1)));
+      const requestedCards=Math.floor(Number(joinBody.cardsCount)||0);
+      if (!Number.isSafeInteger(requestedCards) || requestedCards < 1 || requestedCards > MAX_CARDS_PER_PLAYER) {
+        return json(res,400,{error:'تعداد کارت باید بین ۱ تا ۵ باشد.'});
+      }
+      const cardCount=requestedCards;
       if (room.status==='finished' || room.status==='cancelled') { Object.assign(room,freshRoom(roomId)); }
       if (room.status==='playing') return json(res,409,{error:'این سانس در حال اجراست. بعد از پایان وارد سانس بعدی شو.',room:publicRoom(room,user.id)});
-      if (room.queue.includes(user.id)) return json(res,200,{ok:true,room:publicRoom(room,user.id)});
       if ((Number(room.cardCounts?.[user.id]) || 0) + cardCount > MAX_CARDS_PER_PLAYER) return json(res,409,{error:'هر حساب در هر سانس حداکثر ۵ کارت می‌تواند داشته باشد.'});
       room.cardCounts=room.cardCounts||{}; room.queuedCards=room.queuedCards||{};
       room.cardCounts[user.id]=(Number(room.cardCounts[user.id]) || 0)+cardCount;
