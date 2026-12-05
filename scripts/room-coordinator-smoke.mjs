@@ -168,11 +168,16 @@ async function verifyLocalD1Integrity() {
   assert.equal(databases.length, 1, "Exactly one isolated local D1 SQLite database must exist");
   const db = new DatabaseSync(databases[0], { readOnly: true });
   try {
-    assert.deepEqual(db.prepare("PRAGMA integrity_check").all(), [{ integrity_check: "ok" }],
+    const integrity = db.prepare("PRAGMA integrity_check").all();
+    assert.equal(integrity.length, 1, "SQLite integrity_check must return exactly one row");
+    assert.equal(String(integrity[0].integrity_check), "ok",
       "The isolated local D1 SQLite integrity check must pass");
-    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), [],
-      "The isolated local D1 must have no foreign-key violations");
-    const migrations = db.prepare("SELECT version,name FROM schema_migrations ORDER BY version").all();
+    const foreignKeys = db.prepare("PRAGMA foreign_key_check").all();
+    assert.equal(foreignKeys.length, 0, "The isolated local D1 must have no foreign-key violations");
+    // node:sqlite returns null-prototype row objects; normalize those before
+    // strict structural assertions so the integrity gate checks values, not prototypes.
+    const migrations = db.prepare("SELECT version,name FROM schema_migrations ORDER BY version").all()
+      .map((row) => ({ version: Number(row.version), name: String(row.name) }));
     assert.deepEqual(migrations, [
       { version: 0, name: "core_schema" },
       { version: 1, name: "room_rounds_financial_queue" },
@@ -304,6 +309,16 @@ async function waitForSnapshot(roomId, userId, predicate, timeoutMs = 45_000) {
     await delay(180);
   }
   throw new Error(`Timed out waiting for ${roomId} snapshot. Last state: ${JSON.stringify(last)}`);
+}
+
+async function waitFor(probe, label, timeoutMs = 30_000, intervalMs = 250) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const result = await probe();
+    if (result !== null && result !== undefined) return result;
+    await delay(intervalMs);
+  }
+  throw new Error(`Timed out waiting for ${label}.`);
 }
 
 function assertValidCard(card) {
