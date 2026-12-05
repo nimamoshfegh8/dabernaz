@@ -25,6 +25,20 @@ assert.match(roomCopy, /حداقل ۲ شرکت‌کننده/,
   'room lobby must disclose the actual two-player minimum');
 assert.doesNotMatch(roomCopy, /حداقل ۵ شرکت‌کننده/,
   'room UI must not contradict the server with a five-player minimum');
+assert.match(roomCopy, /اولین خرید موفق/,
+  'the room UI must start registration timing from the first successful purchase');
+assert.match(roomCopy, /۲ دقیقه و ۳۰ ثانیه/,
+  'the room UI must disclose the exact 150-second registration window');
+assert.match(roomCopy, /خریدهای بعدی آن را تمدید نمی‌کنند|خریدهای بعدی مهلت را تمدید نمی‌کنند/,
+  'the room UI must disclose that later purchases never reset the first deadline');
+assert.match(roomCopy, /حداقل ۲ حساب یکتا|حداقل ۲ شرکت‌کننده/,
+  'the room UI must require two distinct players before automatic start');
+assert.match(roomCopy, /فقط یک حساب خریده باشد|سانس تک‌نفره لغو/,
+  'the room UI must explain automatic single-player cancellation');
+assert.match(roomCopy, /بازپرداخت خودکار|به کیف پول/,
+  'the room UI must explain the full single-player refund');
+assert.doesNotMatch(roomCopy, /ظرفیت ۲۰|حداکثر ۲۰ نفر|۲۰ بازیکن|20-player cap|20 players/,
+  'the room UI must not reintroduce the retired twenty-player limit');
 assert.match(app, /room5000[\s\S]*?room10000[\s\S]*?room20000[\s\S]*?room50000/,
   'all four price-tier room IDs must remain available');
 assert.match(app, /id="homePoints"/,

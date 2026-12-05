@@ -377,7 +377,7 @@ async function applyLocalMigrationsAndSeed() {
       "--yes", "--file", migration]);
   }
   const seed = [
-    ...Array.from({ length: 32 }, (_, index) => {
+    ...Array.from({ length: 64 }, (_, index) => {
       const id = 910001 + index;
       const n = index + 1;
       return `INSERT INTO users(id,username,password_hash,balance,bingo_coins,created_at,email,member_id,games_played,wins,points) VALUES(${id},'ci-room-user-${n}','test-only-not-a-real-credential',1000000,500,'2026-11-17T00:00:00.000Z','room-user-${n}@example.invalid','CIROOM${n}',0,0,0);`;
@@ -387,8 +387,8 @@ async function applyLocalMigrationsAndSeed() {
   await writeFile(tempSql, seed, "utf8");
   wrangler(["d1", "execute", database, "--config", config, "--local", "--persist-to", persist,
     "--yes", "--file", tempSql]);
-  const users = one("SELECT COUNT(*) AS count FROM users WHERE id BETWEEN 910001 AND 910032");
-  assert.equal(Number(users.count), 32, "Thirty-two isolated synthetic test users must be seeded");
+  const users = one("SELECT COUNT(*) AS count FROM users WHERE id BETWEEN 910001 AND 910064");
+  assert.equal(Number(users.count), 64, "Sixty-four isolated synthetic test users must be seeded");
   const schema = one("SELECT MAX(version) AS version FROM schema_migrations");
   assert.equal(Number(schema.version), 4, "All four versioned D1 migrations must be applied locally");
 }
@@ -641,13 +641,13 @@ async function main() {
   // Twenty-five unique accounts must join concurrently: the retired 20-player cap is forbidden.
   const uncappedPlayerCount = 25;
   const uncappedBalances = new Map(Array.from({ length: uncappedPlayerCount }, (_, offset) => {
-    const userId = 910001 + offset;
+    const userId = 910033 + offset;
     return [userId, Number(one("SELECT balance FROM users WHERE id=" + userId).balance)];
   }));
   const uncappedRequests = await Promise.all(Array.from({ length: uncappedPlayerCount }, (_, offset) => {
     const index = offset + 1;
     return requestRoom("room50000", {
-      method: "POST", action: "join", userId: 910000 + index,
+      method: "POST", action: "join", userId: 910032 + index,
       idempotencyKey: "uncapped-user-" + String(index).padStart(2, "0") + "-room50000",
       body: { cardsCount: 1, purchaseConfirmed: true },
     });
@@ -658,6 +658,15 @@ async function main() {
   assert.equal(uncappedRound.status, "registration_open");
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_round_players WHERE round_id='" + uncappedRound.id + "'").count), uncappedPlayerCount);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE round_id='" + uncappedRound.id + "'").count), uncappedPlayerCount);
+  const uncappedWindow = one("SELECT registration_started_at,registration_deadline FROM room_rounds WHERE id='" + uncappedRound.id + "'");
+  assert.equal(Number(uncappedWindow.registration_deadline) - Number(uncappedWindow.registration_started_at), ciRegistrationWindow,
+    "An uncapped round must retain the exact fixed first-purchase registration window");
+  const uncappedSnapshot = await requestRoom("room50000", { userId: 910033 });
+  assert.equal(uncappedSnapshot.status, 200);
+  assert.equal(uncappedSnapshot.data.room.capacity, null);
+  assert.equal(uncappedSnapshot.data.room.playerCount, uncappedPlayerCount,
+    "The public lobby must count 25 distinct accounts, not cards or requests");
+  assert.equal(uncappedSnapshot.data.room.cardCount, uncappedPlayerCount);
   for (const [userId, balance] of uncappedBalances) {
     assert.equal(Number(one("SELECT balance FROM users WHERE id=" + userId).balance), balance - 50_000);
   }

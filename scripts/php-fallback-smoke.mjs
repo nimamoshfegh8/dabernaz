@@ -7,6 +7,17 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const phpSource = await readFile(path.join(root, '..', 'api.php'), 'utf8');
+assert.match(phpSource, /const DABERNAZ_REGISTRATION_WINDOW_MS = 150000;/,
+  'the legacy PHP test backend must use the exact 150-second registration window');
+assert.match(phpSource, /const DABERNAZ_MIN_PLAYERS = 2;/,
+  'the legacy PHP test backend must require at least two distinct queue accounts');
+assert.match(phpSource, /const DABERNAZ_MAX_CARDS_PER_PLAYER = 5;/,
+  'the legacy PHP test backend must preserve the separate per-account five-card limit');
+assert.doesNotMatch(phpSource, /DABERNAZ_CAPACITY\s*=\s*20|count\(\$room\['queue'\]\)\s*>=\s*DABERNAZ_CAPACITY/,
+  'the retired fixed twenty-player capacity must not exist in the PHP backend');
+assert.match(phpSource, /getenv\('DABERNAZ_TEST_MODE'\) !== '1'/,
+  'the legacy PHP backend must remain disabled outside isolated tests');
 const tempDir = await mkdtemp(path.join(tmpdir(), 'dabernaz-php-api-'));
 let phpServer = null;
 
