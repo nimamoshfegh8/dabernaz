@@ -319,8 +319,11 @@ async function routeApi(req,res,url) {
         return json(res,400,{error:'تعداد کارت باید بین ۱ تا ۵ باشد.'});
       }
       const cardCount=requestedCards;
-      if (room.status==='finished' || room.status==='cancelled') { Object.assign(room,freshRoom(roomId)); }
-      if (room.status==='playing') return json(res,409,{error:'این سانس در حال اجراست. بعد از پایان وارد سانس بعدی شو.',room:publicRoom(room,user.id)});
+      // Enforce the persisted deadline synchronously before every purchase;
+      // never rely only on the setTimeout callback being scheduled on time.
+      if (room.status==='waiting') advanceWaitingRoom(room);
+      if (room.status==='finished' || room.status==='cancelled') { stopRegistrationTimer(roomId); Object.assign(room,freshRoom(roomId)); }
+      if (room.status==='playing') return json(res,409,{error:'مهلت ثبت‌نام پایان یافته یا این سانس در حال اجراست. برای سانس بعدی ثبت‌نام کن.',room:publicRoom(room,user.id)});
       if ((Number(room.cardCounts?.[user.id]) || 0) + cardCount > MAX_CARDS_PER_PLAYER) return json(res,409,{error:'هر حساب در هر سانس حداکثر ۵ کارت می‌تواند داشته باشد.'});
       room.cardCounts=room.cardCounts||{}; room.queuedCards=room.queuedCards||{};
       room.cardCounts[user.id]=(Number(room.cardCounts[user.id]) || 0)+cardCount;
