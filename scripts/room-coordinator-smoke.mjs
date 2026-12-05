@@ -661,6 +661,14 @@ async function main() {
   const uncappedWindow = one("SELECT registration_started_at,registration_deadline FROM room_rounds WHERE id='" + uncappedRound.id + "'");
   assert.equal(Number(uncappedWindow.registration_deadline) - Number(uncappedWindow.registration_started_at), ciRegistrationWindow,
     "An uncapped round must retain the exact fixed first-purchase registration window");
+  // The shortened CI deadline has now been proven. Extend only this fixture so
+  // slow per-account D1 balance assertions cannot race the scheduled alarm and
+  // award a legitimate line prize while the test is still checking raw debits.
+  const uncappedFixtureDeadline = Date.now() + 300_000;
+  query("UPDATE room_rounds SET registration_deadline=" + uncappedFixtureDeadline +
+    " WHERE id='" + uncappedRound.id + "' AND status='registration_open'");
+  assert.equal(Number(one("SELECT registration_deadline FROM room_rounds WHERE id='" + uncappedRound.id + "'").registration_deadline),
+    uncappedFixtureDeadline, "The uncapped financial fixture must remain open during its balance assertions");
   const uncappedSnapshot = await requestRoom("room50000", { userId: 910033 });
   assert.equal(uncappedSnapshot.status, 200);
   assert.equal(uncappedSnapshot.data.room.capacity, null);
