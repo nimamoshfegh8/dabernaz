@@ -493,8 +493,8 @@ export class RoomCoordinator extends DurableObject {
         "UPDATE users SET balance=balance-? WHERE id=? AND balance>=? " +
         "AND EXISTS (SELECT 1 FROM room_rounds r WHERE r.id=? AND r.room_id=? " +
         "AND r.status='registration_open' AND r.registration_deadline>? " +
-        "AND EXISTS (SELECT 1 FROM room_round_players p WHERE p.round_id=r.id AND p.user_id=?))"
-      ).bind(amount, userId, amount, roundId, roomId, now, userId);
+        "AND COALESCE((SELECT SUM(p.cards_count) FROM room_round_players p WHERE p.round_id=r.id AND p.user_id=?),0)+?<=?)"
+      ).bind(amount, userId, amount, roundId, roomId, now, userId, cardsCount, MAX_CARDS_PER_PLAYER);
     const statements = [debit];
 
     if (isNewRound) {
