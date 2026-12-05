@@ -196,7 +196,13 @@ function scheduleRoomRegistration(room) {
   const timer = setTimeout(() => {
     const current = db.rooms[room.id];
     if (!current || current.status !== 'waiting') return stopRegistrationTimer(room.id);
-    if (advanceWaitingRoom(current)) persist().catch(error => console.error('Persist registration timeout failed:', error.message));
+    if (advanceWaitingRoom(current)) {
+      persist().catch(error => console.error('Persist registration timeout failed:', error.message));
+    } else {
+      // Node timers may fire a fraction early; re-arm against the persisted deadline
+      // rather than leaving this waiting room without an automatic transition.
+      scheduleRoomRegistration(current);
+    }
   }, Math.max(0, Number(room.registrationDeadline) - Date.now()));
   registrationTimers.set(room.id, timer);
 }

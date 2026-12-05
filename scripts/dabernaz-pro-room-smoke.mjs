@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
 const root = process.cwd();
 const serverPath = path.join(root, "dabernaz_pro", "server.js");
+const serverSource = await readFile(serverPath, "utf8");
+assert.match(serverSource,
+  /if \(advanceWaitingRoom\(current\)\) \{\s*persist\(\)\.catch\([\s\S]*?\);\s*\} else \{[\s\S]*?scheduleRoomRegistration\(current\);\s*\}/,
+  "the demo registration timer must re-arm when Node fires the timeout before the persisted deadline");
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dabernaz-demo-room-"));
 const registrationWindowMs = 5_000;
 let child;
