@@ -16,8 +16,8 @@ assert.match(phpSource, /const DABERNAZ_MAX_CARDS_PER_PLAYER = 5;/,
   'the legacy PHP test backend must preserve the separate per-account five-card limit');
 assert.doesNotMatch(phpSource, /DABERNAZ_CAPACITY\s*=\s*20|count\(\$room\['queue'\]\)\s*>=\s*DABERNAZ_CAPACITY/,
   'the retired fixed twenty-player capacity must not exist in the PHP backend');
-assert.match(phpSource, /getenv\('DABERNAZ_TEST_MODE'\) !== '1'/,
-  'the legacy PHP backend must remain disabled outside isolated tests');
+assert.match(phpSource, /\$testMode = getenv\('DABERNAZ_TEST_MODE'\) === '1';[\s\S]*?if \(!\$testMode\) \{[\s\S]*?PHP_FALLBACK_DISABLED/,
+  'the legacy PHP backend must return 503 outside isolated test mode');
 const tempDir = await mkdtemp(path.join(tmpdir(), 'dabernaz-php-api-'));
 let phpServer = null;
 
