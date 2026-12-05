@@ -307,6 +307,54 @@ function store_update(callable $callback): mixed {
         flock($guard,LOCK_UN); fclose($guard); throw $e;
     }
 }
+
+function store_read(callable $callback): mixed {
+    global $privateDir,$dbFile,$lockFile;
+    $guard = null;
+    // Existing writes are serialized through the same lock. A read never
+    // creates .private, .htaccess, the lock file, or the database itself.
+    if (is_file($lockFile)) {
+        $guard = fopen($lockFile, 'r');
+        if (!$guard) send_json(500, ['error'=>'قفل پایگاه داده برای خواندن باز نشد.']);
+        if (!flock($guard, LOCK_SH)) {
+            fclose($guard);
+            send_json(500, ['error'=>'دسترسی خواندنی به اطلاعات سرور ممکن نشد.']);
+        }
+    }
+
+    try {
+        $db = ['users'=>[], 'rooms'=>[]];
+        if (is_file($dbFile)) {
+            // Writers commit by atomic rename, so an absent lock file cannot
+            // expose a partially-written JSON file.
+            $raw = file_get_contents($dbFile);
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            if (!is_array($decoded) || json_last_error() !== JSON_ERROR_NONE ||
+                !isset($decoded['users']) || !is_array($decoded['users'])) {
+                send_json(500, ['error'=>'فایل اطلاعات سرور خراب یا ناخواناست؛ برای جلوگیری از حذف اطلاعات، سرویس متوقف شد.']);
+            }
+            $db = $decoded;
+        }
+        $db['users'] = is_array($db['users'] ?? null) ? $db['users'] : [];
+        foreach ($db['users'] as &$storedUser) {
+            if (!isset($storedUser['bingoCoins'])) $storedUser['bingoCoins'] = 0;
+            if (!isset($storedUser['coinTransactions']) || !is_array($storedUser['coinTransactions'])) $storedUser['coinTransactions'] = [];
+            if (!isset($storedUser['stats'])) $storedUser['stats'] = ['gamesPlayed'=>0,'wins'=>0,'points'=>0];
+        }
+        unset($storedUser);
+        $db['rooms'] = is_array($db['rooms'] ?? null) ? $db['rooms'] : [];
+        foreach (['room5000','room10000','room20000','room50000'] as $id) {
+            if (!isset($db['rooms'][$id])) $db['rooms'][$id] = fresh_room($id);
+        }
+        return $callback($db);
+    } finally {
+        if (is_resource($guard)) {
+            flock($guard, LOCK_UN);
+            fclose($guard);
+        }
+    }
+}
+
 function allow_auth_attempt(string $email): bool {
     $ip = trim((string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     if ($ip === '') $ip = 'unknown';
@@ -390,8 +438,8 @@ if ($method==='POST' && ($path==='/api/auth/register' || $path==='/api/auth/logi
 if ($method==='GET' && $path==='/api/auth/me') {
     $userId=(string)($_SESSION['userId']??'');
     if ($userId==='') send_json(200,['ok'=>true,'user'=>null]);
-    $result=store_update(function (&$db) use ($userId) { $i=get_user_index($db,$userId); return $i<0?null:public_user($db['users'][$i]); });
-    if (!$result) {unset($_SESSION['userId']);send_json(200,['ok'=>true,'user'=>null]);}
+    $result=store_read(function ($db) use ($userId) { $i=get_user_index($db,$userId); return $i<0?null:public_user($db['users'][$i]); });
+    if (!$result) send_json(200,['ok'=>true,'user'=>null]);
     send_json(200,['ok'=>true,'user'=>$result]);
 }
 
@@ -423,7 +471,7 @@ if (preg_match('~^/api/rooms/(room5000|room10000|room20000|room50000)(?:/(join|l
     }
     $roomId=$m[1]; $action=$m[2]??'';
     if ($method==='GET' && $action==='') {
-        $room=store_update(function (&$db) use ($roomId,$userId) { $room=&$db['rooms'][$roomId]; advance_room($room,$db); return public_room($room,$userId,$db); });
+        $room=store_read(function ($db) use ($roomId,$userId) { return public_room($db['rooms'][$roomId],$userId,$db); });
         send_json(200,['ok'=>true,'room'=>$room]);
     }
     if ($method==='POST' && $action==='next') {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, copyFile, rm } from 'node:fs/promises';
+import { mkdtemp, copyFile, rm, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
@@ -114,6 +114,27 @@ try {
   assert.equal(before.user.stats.gamesPlayed, 0);
   assert.equal(before.user.stats.wins, 0);
   assert.equal(before.user.stats.points, 0);
+
+
+  // Auth and room GETs must be pure reads: no atomic rewrite, lock-file
+  // modification, or hidden room advancement may occur from an HTTP GET.
+  const phpDatabasePath = path.join(tempDir, '.private', 'store-php.json');
+  const beforeReadStat = await stat(phpDatabasePath);
+  const beforeReadBytes = await readFile(phpDatabasePath);
+  await new Promise(resolve => setTimeout(resolve, 25));
+
+  const readOnlyAuth = await request('/api/auth/me', { cookie });
+  assert.equal(readOnlyAuth.status, 200);
+  const readOnlyRoom = await request('/api/rooms/room5000', { cookie });
+  assert.equal(readOnlyRoom.status, 200);
+  const afterReadStat = await stat(phpDatabasePath);
+  const afterReadBytes = await readFile(phpDatabasePath);
+  assert.equal(afterReadStat.ino, beforeReadStat.ino,
+    'GET auth/me and GET room must not replace the PHP JSON database file');
+  assert.equal(afterReadStat.mtimeMs, beforeReadStat.mtimeMs,
+    'GET auth/me and GET room must not update the PHP JSON database timestamp');
+  assert.deepEqual(afterReadBytes, beforeReadBytes,
+    'GET auth/me and GET room must not mutate persisted PHP JSON state');
 
   const forgedResult = await request('/api/games/result', {
     method: 'POST',
