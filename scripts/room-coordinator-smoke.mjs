@@ -621,6 +621,9 @@ async function main() {
     [null, 12, null, 32, 42, 53, 63, null, null],
   ];
   const forcedCardSql = JSON.stringify(forcedCard).replace(/'/g, "''");
+  const prizeLedgerCountBeforeFault = Number(one(
+    "SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_prize' AND reference_type='room_round_line' AND reference_id='" + firstRoundId + "'"
+  ).count);
   let prizeBalancesBeforeFault;
   query(
     "CREATE TRIGGER ci_fail_room_prize BEFORE INSERT ON room_payouts " +
@@ -663,24 +666,32 @@ async function main() {
     assert.equal(prizeBaseline.called_numbers_json, JSON.stringify(forcedLine));
     assert.deepEqual(JSON.parse(prizeBaseline.line_winners_json), [],
       "Prize fault injection must begin before any recorded line winners");
+
     prizeFault = await requestRoom("room5000", { method: "POST", action: "reconcile" });
+
+    // Verify atomic rollback while the trigger is still installed. This prevents
+    // a racing Durable Object alarm from retrying the prize between the failed
+    // request and the post-failure assertions.
+    assert.equal(prizeFault.status, 500, "Injected prize insert failure must surface as HTTP 500");
+    const afterPrizeFault = one(
+      "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
+    );
+    assert.equal(afterPrizeFault.called_numbers_json, prizeBaseline.called_numbers_json);
+    assert.equal(afterPrizeFault.line_winners_json, prizeBaseline.line_winners_json);
+    assert.equal(Number(afterPrizeFault.line_prize_paid), Number(prizeBaseline.line_prize_paid));
+    assert.deepEqual([
+      Number(one("SELECT balance FROM users WHERE id=910023").balance),
+      Number(one("SELECT balance FROM users WHERE id=910024").balance),
+    ], prizeBalancesBeforeFault, "Failed prize batch must not partially credit either winner");
+    assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'").count), 0);
+    assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE type='room_prize' AND round_id='" + firstRoundId + "'").count), 0);
+    assert.equal(Number(one(
+      "SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_prize' AND reference_type='room_round_line' AND reference_id='" + firstRoundId + "'"
+    ).count), prizeLedgerCountBeforeFault,
+      "Failed prize batch must not append a ledger record");
   } finally {
     query("DROP TRIGGER IF EXISTS ci_fail_room_prize");
   }
-  assert.equal(prizeFault.status, 500, "Injected prize insert failure must surface as HTTP 500");
-  const afterPrizeFault = one(
-    "SELECT called_numbers_json,line_winners_json,line_prize_paid FROM room_rounds WHERE id='" + firstRoundId + "'"
-  );
-  assert.equal(afterPrizeFault.called_numbers_json, prizeBaseline.called_numbers_json);
-  assert.equal(afterPrizeFault.line_winners_json, prizeBaseline.line_winners_json);
-  assert.equal(Number(afterPrizeFault.line_prize_paid), Number(prizeBaseline.line_prize_paid));
-  assert.deepEqual([
-    Number(one("SELECT balance FROM users WHERE id=910023").balance),
-    Number(one("SELECT balance FROM users WHERE id=910024").balance),
-  ], prizeBalancesBeforeFault);
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'").count), 0);
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM transactions WHERE type='room_prize' AND round_id='" + firstRoundId + "'").count), 0);
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_prize' AND reference_type='room_round_line' AND reference_id='" + firstRoundId + "'").count), 0);
 
   const prizeRecovery = await requestRoom("room5000", { method: "POST", action: "reconcile" });
   assert.equal(prizeRecovery.status, 200, JSON.stringify(prizeRecovery.data));
@@ -688,7 +699,8 @@ async function main() {
   assert.deepEqual(recoveredLineWinners.map((winner) => Number(winner.userId)).sort((a, b) => a - b), [910023, 910024]);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'").count), 2);
   assert.equal(Number(one("SELECT SUM(amount) AS total FROM room_payouts WHERE round_id='" + firstRoundId + "' AND prize_type='line'").total), 3_000);
-  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_prize' AND reference_type='room_round_line' AND reference_id='" + firstRoundId + "'").count), 2);
+  assert.equal(Number(one("SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_prize' AND reference_type='room_round_line' AND reference_id='" + firstRoundId + "'").count), prizeLedgerCountBeforeFault + 2,
+    "Prize recovery must append exactly one ledger entry for each simultaneous winner");
 
 
   const nextA = await requestRoom("room5000", {
