@@ -211,14 +211,25 @@ assert.equal(Number((await me(accounts[0])).balance), startingBalance - 5000,
 assert.equal(Number((await me(accounts[1])).balance), startingBalance,
   'a forged identity header must not debit another account');
 
+const firstRoundBeforeSecond = d1("SELECT id,registration_deadline FROM room_rounds WHERE room_id='room5000' ORDER BY sequence DESC LIMIT 1")[0];
+assert.ok(firstRoundBeforeSecond?.id, 'the first successful purchase must create a durable round');
+const firstRegistrationDeadline = Number(firstRoundBeforeSecond.registration_deadline);
+assert.equal(Number(first.data.room.registrationDeadline), firstRegistrationDeadline,
+  'the first purchase must expose its exact fixed server deadline');
 const second = await join(accounts[1], 'room5000', 1);
 assert.equal(second.purchase.amount, 5000);
 assert.equal(second.room.playerCount, 2);
+assert.equal(Number(second.room.registrationDeadline), firstRegistrationDeadline,
+  'a second distinct player must observe the original deadline, not restart the timer');
 const addFour = await join(accounts[0], 'room5000', 4);
 assert.equal(addFour.purchase.amount, 20000);
 assert.equal(addFour.room.playerCount, 2);
 assert.equal(addFour.room.cardCount, 6);
 assert.equal(addFour.room.myCards.length, 5);
+assert.equal(Number(d1("SELECT registration_deadline FROM room_rounds WHERE id=" + sqlString(firstRoundBeforeSecond.id))[0].registration_deadline), firstRegistrationDeadline,
+  'all subsequent purchases must leave the persisted first-purchase deadline unchanged');
+assert.equal(Number(addFour.room.registrationDeadline), firstRegistrationDeadline,
+  'every participant must observe the same immutable round deadline');
 const afterFive = Number((await me(accounts[0])).balance);
 await expect('/api/rooms/room5000/join', 409, {
   account: accounts[0], method: 'POST', key: randomUUID(),
@@ -295,29 +306,37 @@ assert.equal(payoutTransactionCount, payoutCount,
 assert.equal(d1("SELECT COUNT(*) AS count FROM room_player_stats WHERE round_id=" + sqlString(round1Id))[0].count, 2);
 assert.equal(d1("SELECT COUNT(*) AS count FROM room_payouts WHERE round_id=" + sqlString(round1Id))[0].count > 0, true);
 
-// The separate one-player room must be fully refunded, exactly once, by its alarm.
+// One authenticated player makes two separate purchases in a 150-second round.
+// The alarm must refund both purchases, exactly once, without manual reconciliation.
 const refundBefore = Number((await me(accounts[0])).balance);
 const singlePurchase = await join(accounts[0], 'room10000', 1);
 assert.equal(singlePurchase.purchase.amount, 10000);
-assert.equal(singlePurchase.purchase.amount, 10000);
-const refundRound = d1("SELECT id FROM room_rounds WHERE room_id='room10000' ORDER BY sequence DESC LIMIT 1")[0].id;
+const refundRound = d1("SELECT id,registration_deadline FROM room_rounds WHERE room_id='room10000' ORDER BY sequence DESC LIMIT 1")[0].id;
+const firstRefundDeadline = Number(d1("SELECT registration_deadline FROM room_rounds WHERE id=" + sqlString(refundRound))[0].registration_deadline);
+const secondSinglePurchase = await join(accounts[0], 'room10000', 1);
+assert.equal(secondSinglePurchase.purchase.amount, 10000);
+assert.equal(secondSinglePurchase.purchase.roundId, singlePurchase.purchase.roundId);
+assert.equal(Number(d1("SELECT registration_deadline FROM room_rounds WHERE id=" + sqlString(refundRound))[0].registration_deadline), firstRefundDeadline,
+  'a second purchase must not restart the timer');
+assert.equal(Number(d1("SELECT COUNT(*) AS count FROM room_purchases WHERE round_id=" + sqlString(refundRound))[0].count), 2);
 await waitFor(async () => {
   const row = d1("SELECT status FROM room_rounds WHERE id=" + sqlString(refundRound))[0];
   return row?.status === 'refunded' ? row : null;
-}, 'single-player cancellation and refund', 45000);
+}, 'two-purchase single-player cancellation and full refund by alarm', 45000);
 assert.equal(Number((await me(accounts[0])).balance), refundBefore,
-  'single-player cancellation must return the full amount');
-const refundCount = d1("SELECT COUNT(*) AS count FROM room_refunds WHERE round_id=" + sqlString(refundRound))[0].count;
-assert.equal(Number(refundCount), 1, 'the valid purchase must be refunded once');
-assert.equal(Number(d1("SELECT COUNT(*) AS count FROM transactions WHERE type='room_refund' AND round_id=" + sqlString(refundRound))[0].count), 1,
-  'the refund transaction must reference its exact round');
-const refundLedgerCount = d1("SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_refund' AND reference_id IN (SELECT id FROM room_purchases WHERE round_id=" + sqlString(refundRound) + ")")[0].count;
-assert.equal(Number(refundLedgerCount), 1, 'refund must be represented once in the financial ledger');
+  'single-player cancellation must refund every purchase in full');
+const refundCount = Number(d1("SELECT COUNT(*) AS count FROM room_refunds WHERE round_id=" + sqlString(refundRound))[0].count);
+assert.equal(refundCount, 2, 'both valid purchases must be refunded exactly once');
+assert.equal(Number(d1("SELECT SUM(amount) AS total FROM room_refunds WHERE round_id=" + sqlString(refundRound))[0].total), 20000);
+assert.equal(Number(d1("SELECT COUNT(*) AS count FROM transactions WHERE type='room_refund' AND round_id=" + sqlString(refundRound))[0].count), 2,
+  'each refund transaction must reference the exact round');
+const refundLedgerCount = Number(d1("SELECT COUNT(*) AS count FROM financial_ledger WHERE operation='room_refund' AND reference_id IN (SELECT id FROM room_purchases WHERE round_id=" + sqlString(refundRound) + ")")[0].count);
+assert.equal(refundLedgerCount, 2, 'each refund must be represented once in the financial ledger');
 
 await fetch(workerUrl + '/rooms/room10000/reconcile', { method: 'POST' });
 await fetch(workerUrl + '/rooms/room10000/reconcile', { method: 'POST' });
-assert.equal(Number(d1("SELECT COUNT(*) AS count FROM room_refunds WHERE round_id=" + sqlString(refundRound))[0].count), 1,
-  'reconcile retries must not duplicate refunds');
+assert.equal(Number(d1("SELECT COUNT(*) AS count FROM room_refunds WHERE round_id=" + sqlString(refundRound))[0].count), 2,
+  'reconcile retries must not duplicate any refund');
 
 // Recurring tournament entry uses the same exactly-once financial contract.
 const tournamentEventId = 'ci-simple-' + runId;
@@ -366,4 +385,4 @@ await expect('/api/tournaments/register', 409, {
 assert.equal(Number(d1("SELECT bingo_coins FROM users WHERE id=" + accounts[1].id)[0].bingo_coins), 480,
   'a different key must not bypass the one-entry-per-event rule');
 
-console.log('Pages + Worker API integration passed: independent authenticated accounts, spoofed identity rejection, idempotent purchases, five-card cap, read-only GET, 150s CI deadline, queued rounds, one-playing invariant, alarm-driven game completion, exact 10/75/15 finance, and exactly-once one-player refund.');
+console.log('Pages + Worker API integration passed: independent authenticated accounts, spoofed identity rejection, idempotent purchases, five-card cap, read-only GET, immutable 150s first-purchase deadline, queued rounds, one-playing invariant, alarm-driven game completion, exact 10/75/15 finance, uncapped room admission, and full multi-purchase single-player refund.');
