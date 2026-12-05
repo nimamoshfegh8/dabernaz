@@ -1139,7 +1139,6 @@ export class RoomCoordinator extends DurableObject {
         grossRevenue: Number(session.gross_revenue) || 0,
         finishedAt: session.finished_at,
       })),
-      currentRoundStatus: displayRound.status,
     };
   }
 
