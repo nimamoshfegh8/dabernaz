@@ -18,8 +18,6 @@ jobs:
     name: Build and verify signed APK/AAB without publishing binaries
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dabernaz-release.keystore
     steps:
       - name: Checkout authorized test branch
         uses: actions/checkout@v7
@@ -48,6 +46,7 @@ jobs:
       - name: Decode owner-provided signing key and build Release APK/AAB
         shell: bash
         env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dabernaz-release.keystore
           ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -68,6 +67,7 @@ jobs:
       - name: Verify package metadata, signatures and binary digests
         shell: bash
         env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dabernaz-release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -126,6 +126,8 @@ jobs:
       - name: Remove private keystore and generated binaries
         if: always()
         shell: bash
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/dabernaz-release.keystore
         run: |
           rm -f "$ANDROID_KEYSTORE_PATH" "$RUNNER_TEMP/apksigner-verification.txt" "$RUNNER_TEMP/jarsigner-verification.txt"
           rm -rf android/app/build/outputs
