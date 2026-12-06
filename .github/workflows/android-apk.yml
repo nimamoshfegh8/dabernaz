@@ -2,7 +2,7 @@ name: Build Dabernaz Android Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/mission-7c-financial-recovery]
     paths:
       - 'android/**'
       - '.github/workflows/android-apk.yml'

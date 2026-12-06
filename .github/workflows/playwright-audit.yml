@@ -5,6 +5,7 @@ on:
     branches:
       - test/playwright-audit
       - release/dabernaz-hardening
+      - test/mission-7c-financial-recovery
   pull_request:
     branches:
       - main

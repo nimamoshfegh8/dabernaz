@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: mission-7c-local-smoke-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   local-smoke:
