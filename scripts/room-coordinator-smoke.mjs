@@ -1296,7 +1296,7 @@ async function main() {
     transactionGroups.map((row) => [Number(row.user_id) + ":" + String(row.type), row])
   );
   const ledgerByAccountAndType = new Map(
-    ledgerGroups.map((row) => [Number(row.user_id) + ":" + String(row.operation === "room_purchase" ? "room_entry" : row.operation), row])
+    ledgerGroups.map((row) => [Number(row.user_id) + ":" + String(row.operation), row])
   );
   const ledgerTypeByTransaction = {
     room_entry: "room_purchase",
