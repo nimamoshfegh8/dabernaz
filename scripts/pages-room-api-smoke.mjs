@@ -141,6 +141,7 @@ assert.deepEqual(appliedMigrationNames, [
   "0002_wallet_request_idempotency.sql",
   "0003_tournament_entry_idempotency.sql",
   "0004_transaction_round_link.sql",
+  "0005_legacy_game_room_capacity_unbounded.sql",
 ], "Wrangler must track every applied D1 migration exactly once");
 
 const healthCheck = await raw('/api/health');
