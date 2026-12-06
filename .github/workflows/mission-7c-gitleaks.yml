@@ -83,7 +83,7 @@ jobs:
                   "EndLine": item.get("EndLine"),
                   "Fingerprint": item.get("Fingerprint"),
               })
-          target.write_text(json.dumps(safe, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          target.write_text(json.dumps(safe, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print("Redacted finding count:", len(safe))
           PY
 
@@ -95,7 +95,6 @@ jobs:
             echo "Gitleaks exit code: $SCAN_EXIT"
           } > "$RUNNER_TEMP/gitleaks-evidence/SUMMARY.txt"
 
-          cp "$RUNNER_TEMP/gitleaks-evidence/"* "$RUNNER_TEMP/gitleaks-evidence/" 2>/dev/null || true
           find "$RUNNER_TEMP/gitleaks-evidence" -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum > "$RUNNER_TEMP/gitleaks-evidence/SHA256SUMS.txt"
 
           FINDINGS="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/gitleaks-evidence/GITLEAKS-FINDINGS-REDACTED.json")"
