@@ -1,0 +1,11 @@
+title = "Dabernaz Mission 7-C secret scan"
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Deterministic synthetic Idempotency-Key request identifiers in the Room Coordinator test fixture are non-authentication request IDs."
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+regexes = ['''(?i)idempotencyKey\s*:\s*["'][^"']{16,}["']''']
+paths = ['''^scripts/room-coordinator-smoke\.mjs$''']
