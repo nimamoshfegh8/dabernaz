@@ -23,7 +23,7 @@
 
 بنابراین قابلیت اتاق‌های پولی در Production باید با HTTP 503 و کد \`ROOM_COORDINATOR_UNAVAILABLE\` بسته بماند. وجود Binding در تنظیم Preview به معنی آماده بودن Production نیست. هیچ D1 ابری در این مأموریت مهاجرت داده نشده است؛ اجرای Migration یا تغییر Binding ابری نیازمند مجوز عملیاتی جداگانه و بررسی/Backup مخصوص همان محیط است.
 
-در CI محلی، Worker و Pages با Service Binding محلی به D1 محلی \`dabernaz-local-ci\` وصل می‌شوند. در همان محیط ایزوله، \`schema_migrations\` برابر v4، \`integrity_check=ok\` و تعداد خطاهای Foreign Key صفر تأیید شده است. این نتیجه را نباید به Preview یا Production تعمیم داد.
+در CI محلی، Worker و Pages با Service Binding محلی به D1 محلی \`dabernaz-local-ci\` وصل می‌شوند. در همان محیط ایزوله، \`schema_migrations\` برابر v5، \`integrity_check=ok\` و تعداد خطاهای Foreign Key صفر تأیید شده است. این نتیجه را نباید به Preview یا Production تعمیم داد.
 
 ## Migration و پشتیبان‌گیری
 
@@ -35,7 +35,7 @@ Migrationهای موجود در مخزن:
 - \`migrations/0003_tournament_entry_idempotency.sql\` — idempotency ورودی تورنمنت.
 - \`migrations/0004_transaction_round_link.sql\` — اتصال تراکنش‌ها به دور مربوط.
 
-در اجرای CI مأموریت ۷-C، هر پنج Migration روی D1 محلی \`dabernaz-local-ci\` اعمال شده‌اند. هیچ Migration ابری (Preview یا Production) در این مأموریت اجرا نشده و نسخهٔ Schema آن محیط‌ها از طریق این آزمون‌ها اثبات نشده است. Pages Functions در محیط غیرآزمایشی فقط Schema v4 را بررسی می‌کند و به‌صورت خودکار Schema را نمی‌سازد یا مهاجرت نمی‌دهد.
+در اجرای CI مأموریت ۷-C، هر شش Migration روی D1 محلی \`dabernaz-local-ci\` اعمال شده‌اند. هیچ Migration ابری (Preview یا Production) در این مأموریت اجرا نشده و نسخهٔ Schema آن محیط‌ها از طریق این آزمون‌ها اثبات نشده است. Pages Functions در محیط غیرآزمایشی فقط حداقل Schema v4 را بررسی می‌کند و به‌صورت خودکار Schema را نمی‌سازد یا مهاجرت نمی‌دهد.
 
 Backup ابری باید پیش از هر Migration واقعی ایجاد و مستقل بررسی شود. هر Migration بعدی باید جداگانه بازبینی، Backup و تأیید شود؛ به D1 Production دست نزنید.
 

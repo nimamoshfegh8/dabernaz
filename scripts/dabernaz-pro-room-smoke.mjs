@@ -13,7 +13,7 @@ assert.match(serverSource,
   /if \(advanceWaitingRoom\(current\)\) \{\s*persist\(\)\.catch\([\s\S]*?\);\s*\} else \{[\s\S]*?scheduleRoomRegistration\(current\);\s*\}/,
   "the demo registration timer must re-arm when Node fires the timeout before the persisted deadline");
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dabernaz-demo-room-"));
-const registrationWindowMs = 5_000;
+const registrationWindowMs = 8_000;
 let child;
 let childOutput = "";
 
@@ -99,8 +99,8 @@ try {
   }
 
   // Register before the timer starts so user creation cannot consume the room
-  // registration window. 21 unique accounts prove the old 20-player cap is gone.
-  const accounts = await Promise.all(Array.from({ length: 21 }, (_, index) => register(index + 1)));
+  // registration window. 30 unique accounts prove the old 20-player cap is gone.
+  const accounts = await Promise.all(Array.from({ length: 30 }, (_, index) => register(index + 1)));
   const first = await request("/api/rooms/room50000/join", {
     method: "POST",
     cookie: accounts[0].cookie,
@@ -138,7 +138,7 @@ try {
       body: { cardsCount: 1 },
     })
   ));
-  assert.equal(otherPlayers.filter((response) => response.status === 200).length, 20,
+  assert.equal(otherPlayers.filter((response) => response.status === 200).length, 29,
     "all remaining accounts must be admitted during the fixed registration window");
   for (const response of otherPlayers) {
     assert.equal(Number(response.data.room.registrationDeadline), firstDeadline,
@@ -147,15 +147,15 @@ try {
   const uncappedSnapshot = await request("/api/rooms/room50000", { cookie: accounts[0].cookie });
   assert.equal(uncappedSnapshot.status, 200);
   assert.equal(uncappedSnapshot.data.room.capacity, null);
-  assert.equal(uncappedSnapshot.data.room.playerCount, 21);
-  assert.equal(uncappedSnapshot.data.room.cardCount, 25);
+  assert.equal(uncappedSnapshot.data.room.playerCount, 30);
+  assert.equal(uncappedSnapshot.data.room.cardCount, 34);
   assert.equal(uncappedSnapshot.data.room.myCards.length, 5);
 
   const automaticallyStarted = await waitFor(async () => {
     const response = await request("/api/rooms/room50000", { cookie: accounts[0].cookie });
     return response.data.room.status === "playing" ? response.data.room : null;
-  }, "automatic start after the registration deadline", 12_000);
-  assert.equal(automaticallyStarted.playerCount, 21);
+  }, "automatic start after the registration deadline", 20_000);
+  assert.equal(automaticallyStarted.playerCount, 30);
   assert.equal(automaticallyStarted.capacity, null);
 
   // The legacy prototype is free: it must cancel a sole-player round and make
@@ -180,7 +180,7 @@ try {
   const cancelled = await waitFor(async () => {
     const response = await request("/api/rooms/room10000", { cookie: accounts[0].cookie });
     return response.data.room.status === "cancelled" ? response.data.room : null;
-  }, "automatic cancellation of a one-account round", 12_000);
+  }, "automatic cancellation of a one-account round", 20_000);
   assert.equal(cancelled.joined, false);
   assert.equal(cancelled.playerCount, 0);
   assert.equal(cancelled.capacity, null);
@@ -203,7 +203,7 @@ try {
   assert.ok(Number(afterTimeout.data.room.registrationStartedAt) > soloDeadline,
     "post-timeout purchase must open a new registration window");
 
-  console.log("Dabernaz legacy demo room smoke passed: 21 uncapped players, fixed first-purchase deadline, no extension by same/different accounts, five-card per-account cap, automatic 2+ start, full solo-round cancellation state, free-demo refund honesty, and post-timeout fresh-round admission.");
+  console.log("Dabernaz legacy demo room smoke passed: 30 uncapped players, fixed first-purchase deadline, no extension by same/different accounts, five-card per-account cap, automatic 2+ start, full solo-round cancellation state, free-demo refund honesty, and post-timeout fresh-round admission.");
 } finally {
   if (child && child.exitCode === null) {
     child.kill("SIGTERM");

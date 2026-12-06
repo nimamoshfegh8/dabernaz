@@ -497,14 +497,21 @@ if (preg_match('~^/api/rooms/(room5000|room10000|room20000|room50000)(?:/(join|l
     if ($method==='POST' && $action==='join') {
         $body=request_body();
         if (($body['purchaseConfirmed']??false)!==true) send_json(400,['error'=>'برای خرید کارت باید خرید را جداگانه تأیید کنی.']);
-        $cardCount=max(1,min(DABERNAZ_MAX_CARDS_PER_PLAYER,(int)($body['cardsCount']??1)));
+        $requestedCards=$body['cardsCount']??1;
+        if (!is_int($requestedCards) && !(is_string($requestedCards) && preg_match('/^[1-9][0-9]*$/D',$requestedCards))) {
+            send_json(400,['error'=>'تعداد کارت معتبر نیست.']);
+        }
+        $cardCount=(int)$requestedCards;
+        if ($cardCount<1 || $cardCount>DABERNAZ_MAX_CARDS_PER_PLAYER) {
+            send_json(400,['error'=>'در هر درخواست حداکثر ۵ کارت مجاز است.']);
+        }
         $room=store_update(function (&$db) use ($roomId,$userId,$cardCount) {
             $room=&$db['rooms'][$roomId]; advance_room($room,$db);
             if($room['status']==='finished') return ['error'=>'ابتدا سانس بعدی را باز کن؛ خرید کارت در مرحله جداگانه انجام می‌شود.','status'=>409,'room'=>public_room($room,$userId,$db)];
             if($room['status']==='playing') return ['error'=>'این سانس در حال اجراست. بعد از پایان وارد سانس بعدی شو.','status'=>409,'room'=>public_room($room,$userId,$db)];
             $currentCards=max(0,(int)($room['cardCounts'][$userId]??0));
-            $addCards=min($cardCount,DABERNAZ_MAX_CARDS_PER_PLAYER-$currentCards);
-            if($addCards<=0) return ['error'=>'حداکثر ۵ کارت برای هر حساب در هر سانس مجاز است.','status'=>409,'room'=>public_room($room,$userId,$db)];
+            if($currentCards+$cardCount>DABERNAZ_MAX_CARDS_PER_PLAYER) return ['error'=>'حداکثر ۵ کارت برای هر حساب در هر سانس مجاز است.','status'=>409,'room'=>public_room($room,$userId,$db)];
+            $addCards=$cardCount;
             if(!in_array($userId,$room['queue'],true)) {
                 $room['queue'][]=$userId;
                 if(empty($room['registrationStartedAt'])) {

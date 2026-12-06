@@ -99,7 +99,7 @@ export async function onRequestGet({ env }) {
         tournamentEntries: { idempotency: false },
         readiness: 'degraded',
         mode: 'degraded',
-        error: 'نسخه Schema v4 یا جدول‌های ضروری D1 آماده نیست.'
+        error: 'نسخه Schema v4 یا بالاتر یا جدول‌های ضروری D1 آماده نیست.'
       }, 503);
     }
 

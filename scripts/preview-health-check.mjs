@@ -145,7 +145,7 @@ while (Date.now() <= deadline) {
     jsonParseable: Boolean(health && typeof health === 'object'),
     healthOk: health?.ok === true,
     readinessCompatible: health?.readiness === 'ready' || expectedPaidRoomsDegraded,
-    schemaV4: health?.schema === 'v4',
+    schemaAtLeastV4: Number(String(health?.schema || '').replace(/^v/, '')) >= 4,
     roomCoordinatorStateValid: typeof health?.roomCoordinator?.available === 'boolean' && typeof health?.roomCoordinator?.ready === 'boolean' && typeof health?.roomCoordinator?.bindingAvailable === 'boolean',
     roomCoordinatorReady: health?.roomCoordinator?.ready === true || expectedPaidRoomsDegraded,
     paidRoomsFailClosed: health?.roomCoordinator?.ready === true || expectedPaidRoomsDegraded,

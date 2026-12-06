@@ -145,7 +145,7 @@ assert.deepEqual(appliedMigrationNames, [
 
 const healthCheck = await raw('/api/health');
 assert.equal(healthCheck.response.status, 200, 'Pages health must verify the live Worker and Durable Object: ' + JSON.stringify(healthCheck.data));
-assert.equal(healthCheck.data.schema, 'v4');
+assert.equal(healthCheck.data.schema, 'v5');
 assert.equal(healthCheck.data.roomCoordinator?.ready, true);
 assert.equal(healthCheck.data.roomCoordinator?.durableObject?.ready, true);
 assert.equal(healthCheck.data.roomCoordinator?.transactionRoundLink, true);

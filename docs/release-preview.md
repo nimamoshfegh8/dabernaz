@@ -15,7 +15,7 @@
 پس از فعال‌سازی مجاز شاخه و فقط در یک تغییر عملیاتی جداگانه، Preview زمانی برای اتاق‌ها آماده محسوب می‌شود که \`GET /api/health\` در همان Preview HTTP 200 با این شروط برگرداند:
 
 - \`readiness: "ready"\`
-- \`schema: "v4"\`
+- \`schema: "v4" or later\`
 - \`roomCoordinator.available: true\`
 - \`roomCoordinator.ready: true\`
 - \`roomCoordinator.durableObject.ready: true\`
@@ -27,7 +27,7 @@
 
 ## مرزهای D1 و Migration
 
-- CI از پایگاه‌دادهٔ محلی \`dabernaz-local-ci\` استفاده می‌کند و Migrationهای 0000 تا 0004 را تا Schema v4 اعمال می‌کند.
+- CI از پایگاه‌دادهٔ محلی \`dabernaz-local-ci\` استفاده می‌کند و Migrationهای 0000 تا 0005 را تا Schema v5 اعمال می‌کند.
 - در همان D1 محلی CI، \`integrity_check=ok\` و صفر خطای Foreign Key ثبت شده است.
 - این نتیجه هیچ ادعایی دربارهٔ نسخهٔ فعلی Preview یا Production ایجاد نمی‌کند؛ هیچ D1 ابری در مأموریت ۷-C مهاجرت داده نشده است.
 - Pages Functions در حالت عادی Schema موردنیاز را بررسی می‌کند و اگر Migration کافی نباشد با خطای 503 fail-closed می‌شود؛ ساخت/مهاجرت خودکار Schema در محیط واقعی انجام نمی‌دهد.

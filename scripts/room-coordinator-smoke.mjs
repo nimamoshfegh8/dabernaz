@@ -198,6 +198,12 @@ async function verifyLocalD1Integrity() {
     assert.equal(foreignKeys.length, 0, "The isolated local D1 must have no foreign-key violations");
     // node:sqlite returns null-prototype row objects; normalize those before
     // strict structural assertions so the integrity gate checks values, not prototypes.
+    const legacyCapacity = db.prepare("PRAGMA table_info(game_rooms)").all().find((row) => row.name === "capacity");
+    assert.ok(legacyCapacity, "Legacy game_rooms capacity column must remain present");
+    assert.equal(Number(legacyCapacity.notnull), 0, "Legacy game_rooms capacity must be nullable");
+    assert.equal(legacyCapacity.dflt_value, null, "Legacy game_rooms capacity must have no fixed default");
+    const legacyRoom = db.prepare("SELECT id,name,entry_fee,capacity,status FROM game_rooms WHERE id=710001").get();
+    assert.equal(legacyRoom?.capacity, null, "Migration 0005 must preserve the fixture row but clear its obsolete capacity");
     const migrations = db.prepare("SELECT version,name FROM schema_migrations ORDER BY version").all()
       .map((row) => ({ version: Number(row.version), name: String(row.name) }));
     assert.deepEqual(migrations, [
@@ -206,10 +212,11 @@ async function verifyLocalD1Integrity() {
       { version: 2, name: "wallet_request_idempotency" },
       { version: 3, name: "tournament_entry_idempotency" },
       { version: 4, name: "transaction_round_link" },
-    ], "The local database must contain schema versions 0 through 4 exactly once");
+      { version: 5, name: "legacy_game_room_capacity_unbounded" },
+    ], "The local database must contain schema versions 0 through 5 exactly once");
     console.log(JSON.stringify({
       localDatabase: "dabernaz-local-ci",
-      schema: "v4",
+      schema: "v5",
       integrityCheck: "ok",
       foreignKeyViolations: 0,
       migrations: migrations.map((row) => row.name),
@@ -286,7 +293,7 @@ async function assertWorkerHealth() {
   const data = await response.json().catch(() => ({}));
   assert.equal(response.status, 200, "Worker health must confirm the D1 and Durable Object bindings: " + JSON.stringify(data));
   assert.equal(data.ready, true);
-  assert.equal(data.schema, "v4");
+  assert.equal(data.schema, "v5");
   assert.equal(data.transactionRoundLink, true);
   assert.equal(data.durableObject?.ready, true);
 }
@@ -376,6 +383,19 @@ async function applyLocalMigrationsAndSeed() {
     wrangler(["d1", "execute", database, "--config", config, "--local", "--persist-to", persist,
       "--yes", "--file", migration]);
   }
+  // Simulate an existing legacy row at v4, then prove migration 0005 clears its
+  // obsolete cap without losing the row or its descriptive fields.
+  d1(["--command", "INSERT INTO game_rooms(id,name,entry_fee,capacity,status,created_at) VALUES(710001,'legacy-capacity-fixture',5000,20,'waiting','2026-12-06T00:00:00Z')"]);
+  wrangler(["d1", "execute", database, "--config", config, "--local", "--persist-to", persist, "--yes", "--file", "migrations/0005_legacy_game_room_capacity_unbounded.sql"]);
+  const legacyRoom = one("SELECT id,name,entry_fee,capacity,status FROM game_rooms WHERE id=710001");
+  assert.equal(Number(legacyRoom.id), 710001);
+  assert.equal(legacyRoom.name, "legacy-capacity-fixture");
+  assert.equal(Number(legacyRoom.entry_fee), 5000);
+  assert.equal(legacyRoom.capacity, null, "Migration 0005 must clear the retired fixed legacy capacity");
+  assert.equal(legacyRoom.status, "waiting");
+  const legacyRoomSchema = one("SELECT sql FROM sqlite_master WHERE type='table' AND name='game_rooms'").sql;
+  assert.match(legacyRoomSchema, /capacity INTEGER,/, "Legacy room capacity must remain nullable/unbounded");
+  assert.doesNotMatch(legacyRoomSchema, /capacity INTEGER NOT NULL DEFAULT 20/, "Legacy room schema must not contain a fixed 20-player default");
   const seed = [
     ...Array.from({ length: 64 }, (_, index) => {
       const id = 910001 + index;
@@ -390,7 +410,7 @@ async function applyLocalMigrationsAndSeed() {
   const users = one("SELECT COUNT(*) AS count FROM users WHERE id BETWEEN 910001 AND 910064");
   assert.equal(Number(users.count), 64, "Sixty-four isolated synthetic test users must be seeded");
   const schema = one("SELECT MAX(version) AS version FROM schema_migrations");
-  assert.equal(Number(schema.version), 4, "All four versioned D1 migrations must be applied locally");
+  assert.equal(Number(schema.version), 5, "All five versioned D1 migrations must be applied locally");
 }
 
 async function main() {
@@ -638,8 +658,8 @@ async function main() {
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + concurrentBalanceUserId + " AND amount=20000").count), 1);
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_purchases WHERE user_id=" + concurrentBalanceUserId + " AND idempotency_key IN ('concurrent-balance-intent-a-0001','concurrent-balance-intent-b-0001')").count), 1);
 
-  // Twenty-five unique accounts must join concurrently: the retired 20-player cap is forbidden.
-  const uncappedPlayerCount = 25;
+  // Thirty unique accounts must join concurrently: the retired 20-player cap is forbidden.
+  const uncappedPlayerCount = 30;
   const uncappedBalances = new Map(Array.from({ length: uncappedPlayerCount }, (_, offset) => {
     const userId = 910033 + offset;
     return [userId, Number(one("SELECT balance FROM users WHERE id=" + userId).balance)];
@@ -653,7 +673,7 @@ async function main() {
     });
   }));
   assert.deepEqual(uncappedRequests.map((item) => item.status), Array(uncappedPlayerCount).fill(200),
-    "Twenty-five concurrent unique accounts must all join one uncapped registration round");
+    "Thirty concurrent unique accounts must all join one uncapped registration round");
   const uncappedRound = one("SELECT id,status FROM room_rounds WHERE room_id='room50000' ORDER BY sequence DESC LIMIT 1");
   assert.equal(uncappedRound.status, "registration_open");
   assert.equal(Number(one("SELECT COUNT(*) AS count FROM room_round_players WHERE round_id='" + uncappedRound.id + "'").count), uncappedPlayerCount);
@@ -673,7 +693,7 @@ async function main() {
   assert.equal(uncappedSnapshot.status, 200);
   assert.equal(uncappedSnapshot.data.room.capacity, null);
   assert.equal(uncappedSnapshot.data.room.playerCount, uncappedPlayerCount,
-    "The public lobby must count 25 distinct accounts, not cards or requests");
+    "The public lobby must count 30 distinct accounts, not cards or requests");
   assert.equal(uncappedSnapshot.data.room.cardCount, uncappedPlayerCount);
   for (const [userId, balance] of uncappedBalances) {
     assert.equal(Number(one("SELECT balance FROM users WHERE id=" + userId).balance), balance - 50_000);
@@ -1329,7 +1349,7 @@ async function main() {
   }
 
   console.log("Account-level financial reconciliation passed: all 64 synthetic accounts match opening balance plus purchases, refunds and prizes; every room transaction matches its immutable Toman ledger entry.");
-  console.log("Room coordinator integration checks passed: live health, GET read-only, insufficient-balance no-op, atomic room_entry and Outbox-insert rollbacks, same-key retry, post-commit response-loss replay, distinct-key purchase, invalid six-card rejection, injected refund rollback and 10-way reconciliation recovery, one-time refund, idempotent/concurrent purchases, uncapped 25-player concurrency, five-card cap, injected prize rollback and recovery, simultaneous winners, exact 10/75/15 payout splits, round-linked transactions, ledger UPDATE/DELETE protection, Outbox single-claim concurrency, real 30-second crash lease recovery, pending/processing/delivered/dead_letter states, foreign-key enforcement, no orphaned room records, and 64-account balance/ledger reconciliation.");
+  console.log("Room coordinator integration checks passed: live health, GET read-only, insufficient-balance no-op, atomic room_entry and Outbox-insert rollbacks, same-key retry, post-commit response-loss replay, distinct-key purchase, invalid six-card rejection, injected refund rollback and 10-way reconciliation recovery, one-time refund, idempotent/concurrent purchases, uncapped 30-player concurrency, five-card cap, injected prize rollback and recovery, simultaneous winners, exact 10/75/15 payout splits, round-linked transactions, ledger UPDATE/DELETE protection, Outbox single-claim concurrency, real 30-second crash lease recovery, pending/processing/delivered/dead_letter states, foreign-key enforcement, no orphaned room records, and 64-account balance/ledger reconciliation.");
 }
 
 try {

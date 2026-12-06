@@ -119,6 +119,25 @@ try {
   const cookie = setCookie.match(/dabernaz_php_session=[^;]+/)?.[0];
   assert.ok(cookie, 'PHP fallback must set a session cookie');
 
+  const invalidSix = await request('/api/rooms/room5000/join', {
+    method: 'POST', cookie, body: { cardsCount: 6, purchaseConfirmed: true },
+  });
+  assert.equal(invalidSix.status, 400, 'PHP fallback must reject a six-card intent instead of silently clamping it to five');
+  const firstFiveResponse = await request('/api/rooms/room5000/join', {
+    method: 'POST', cookie, body: { cardsCount: 5, purchaseConfirmed: true },
+  });
+  assert.equal(firstFiveResponse.status, 200, 'PHP fallback isolated test mode may accept the first five cards');
+  const firstFive = await firstFiveResponse.json();
+  assert.equal(firstFive.room.myCards.length, 5);
+  const sixthCard = await request('/api/rooms/room5000/join', {
+    method: 'POST', cookie, body: { cardsCount: 1, purchaseConfirmed: true },
+  });
+  assert.equal(sixthCard.status, 409, 'PHP fallback must reject a cumulative sixth card instead of partially adding or clamping');
+  const afterCardLimitResponse = await request('/api/rooms/room5000', { cookie });
+  assert.equal(afterCardLimitResponse.status, 200);
+  const afterCardLimit = await afterCardLimitResponse.json();
+  assert.equal(afterCardLimit.room.myCards.length, 5);
+
   const beforeResponse = await request('/api/auth/me', { cookie });
   assert.equal(beforeResponse.status, 200);
   const before = await beforeResponse.json();
@@ -182,7 +201,7 @@ try {
   assert.equal(blockedLogin.status, 429,
     'PHP fallback must rate limit repeated login attempts even when the caller rotates sessions');
 
-  console.log('PHP fallback guard passed; the disabled default returns 503, and isolated legacy checks verify sessions, forged-result rejection, and IP/email login throttling.');
+  console.log('PHP fallback guard passed; the disabled default returns 503, isolated tests reject six-card intents and cumulative overflow, and sessions, forged-result rejection, and IP/email throttling are enforced.');
 } finally {
   if (phpServer && !phpServer.killed) phpServer.kill('SIGTERM');
   await rm(tempDir, { recursive: true, force: true });

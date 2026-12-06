@@ -7,6 +7,8 @@ const redirects = await readFile(new URL('../_redirects', import.meta.url), 'utf
 const worker = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const api = await readFile(new URL('../functions/api/[[path]].js', import.meta.url), 'utf8');
 const legacyGameRoom = await readFile(new URL('../src/pages/GameRoom.jsx', import.meta.url), 'utf8');
+const coreMigration = await readFile(new URL('../migrations/0000_core_schema.sql', import.meta.url), 'utf8');
+const legacyCapacityMigration = await readFile(new URL('../migrations/0005_legacy_game_room_capacity_unbounded.sql', import.meta.url), 'utf8');
 
 assert.match(app, /rpsMatch\.awaitingNext\s*&&\s*lastRound/,
   'RPS must show the next-round button only while awaiting the player confirmation');
@@ -56,6 +58,14 @@ assert.match(api, /CREATE TABLE IF NOT EXISTS game_rooms\s*\([\s\S]*?capacity IN
   'the unused legacy game_rooms schema must not create a fixed default capacity');
 assert.doesNotMatch(api, /capacity INTEGER NOT NULL DEFAULT 20/,
   'the Pages API schema must not retain the retired default twenty-room capacity');
+assert.match(coreMigration, /capacity INTEGER NOT NULL DEFAULT 20/,
+  'the immutable v0 bootstrap retains its historical legacy column for existing databases');
+assert.match(legacyCapacityMigration, /CREATE TABLE game_rooms_mission7c_v5[\s\S]*?capacity INTEGER,/,
+  'the additive v5 migration must rebuild legacy rooms with a nullable capacity');
+assert.match(legacyCapacityMigration, /SELECT id,name,entry_fee,NULL,status,created_at FROM game_rooms/,
+  'the v5 migration must preserve legacy room rows but clear obsolete capacity values');
+assert.match(legacyCapacityMigration, /VALUES \(5, 'legacy_game_room_capacity_unbounded'\)/,
+  'the additive migration must be recorded as schema version 5');
 assert.match(app, /room5000[\s\S]*?room10000[\s\S]*?room20000[\s\S]*?room50000/,
   'all four price-tier room IDs must remain available');
 assert.match(app, /id="homePoints"/,
