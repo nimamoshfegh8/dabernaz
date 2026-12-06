@@ -1,0 +1,115 @@
+name: Mission 7-C full Git history secret scan
+
+on:
+  push:
+    branches:
+      - test/mission-7c-financial-recovery
+    paths:
+      - ".github/workflows/mission-7c-gitleaks.yml"
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mission-7c-gitleaks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-history:
+    name: Gitleaks full-history scan (redacted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout all reachable refs and full history
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install checksum-verified Gitleaks and scan all refs
+        id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="8.30.1"
+          ASSET="gitleaks_${VERSION}_linux_x64.tar.gz"
+          BASE="https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}"
+          mkdir -p "$RUNNER_TEMP/gitleaks" "$RUNNER_TEMP/gitleaks-evidence"
+          cd "$RUNNER_TEMP/gitleaks"
+          curl --fail --silent --show-error --location "$BASE/$ASSET" -o "$ASSET"
+          curl --fail --silent --show-error --location "$BASE/gitleaks_${VERSION}_checksums.txt" -o checksums.txt
+          grep " $ASSET\$" checksums.txt | sha256sum --check -
+          tar -xzf "$ASSET" gitleaks
+          chmod 0755 gitleaks
+          ./gitleaks version | tee "$RUNNER_TEMP/gitleaks-evidence/GITLEAKS-VERSION.txt"
+
+          cd "$GITHUB_WORKSPACE"
+          git for-each-ref --format='%(refname:short)' refs/remotes/origin | sort > "$RUNNER_TEMP/gitleaks-evidence/REMOTE-REFS.txt"
+          git rev-list --all --count > "$RUNNER_TEMP/gitleaks-evidence/COMMIT-COUNT.txt"
+          for required in main release/dabernaz-hardening test/playwright-audit test/mission-7c-financial-recovery security/mission-dependency-audit chore/mission-7a-production-prep; do
+            grep -Fxq "origin/$required" "$RUNNER_TEMP/gitleaks-evidence/REMOTE-REFS.txt" || {
+              echo "Required remote ref missing from full-history checkout: $required" >&2
+              exit 2
+            }
+          done
+
+          set +e
+          "$RUNNER_TEMP/gitleaks/gitleaks" git \
+            --no-banner \
+            --redact=100 \
+            --log-opts="--all --full-history" \
+            --report-format=json \
+            --report-path="$RUNNER_TEMP/gitleaks/raw-report.json" \
+            "$GITHUB_WORKSPACE" \
+            > "$RUNNER_TEMP/gitleaks-evidence/GITLEAKS-REDACTED.log" 2>&1
+          SCAN_EXIT=$?
+          set -e
+          printf '%s\n' "$SCAN_EXIT" > "$RUNNER_TEMP/gitleaks-evidence/GITLEAKS-EXIT-CODE.txt"
+
+          python3 - "$RUNNER_TEMP/gitleaks/raw-report.json" "$RUNNER_TEMP/gitleaks-evidence/GITLEAKS-FINDINGS-REDACTED.json" <<'PY'
+          import json, pathlib, sys
+          source, target = map(pathlib.Path, sys.argv[1:])
+          findings = json.loads(source.read_text(encoding="utf-8")) if source.exists() else []
+          safe = []
+          for item in findings:
+              safe.append({
+                  "RuleID": item.get("RuleID"),
+                  "File": item.get("File"),
+                  "Commit": item.get("Commit"),
+                  "StartLine": item.get("StartLine"),
+                  "EndLine": item.get("EndLine"),
+                  "Fingerprint": item.get("Fingerprint"),
+              })
+          target.write_text(json.dumps(safe, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          print("Redacted finding count:", len(safe))
+          PY
+
+          {
+            echo "Scan scope: all fetched refs and full reachable Git history"
+            echo "Remote refs: $(wc -l < "$RUNNER_TEMP/gitleaks-evidence/REMOTE-REFS.txt")"
+            echo "Reachable commits: $(cat "$RUNNER_TEMP/gitleaks-evidence/COMMIT-COUNT.txt")"
+            echo "Findings: $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/gitleaks-evidence/GITLEAKS-FINDINGS-REDACTED.json")"
+            echo "Gitleaks exit code: $SCAN_EXIT"
+          } > "$RUNNER_TEMP/gitleaks-evidence/SUMMARY.txt"
+
+          cp "$RUNNER_TEMP/gitleaks-evidence/"* "$RUNNER_TEMP/gitleaks-evidence/" 2>/dev/null || true
+          find "$RUNNER_TEMP/gitleaks-evidence" -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum > "$RUNNER_TEMP/gitleaks-evidence/SHA256SUMS.txt"
+
+          FINDINGS="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/gitleaks-evidence/GITLEAKS-FINDINGS-REDACTED.json")"
+          if [ "$SCAN_EXIT" -ne 0 ]; then
+            echo "Gitleaks failed or found secrets; inspect only the redacted evidence artifact."
+            exit "$SCAN_EXIT"
+          fi
+          test "$FINDINGS" -eq 0
+
+      - name: Upload redacted scan evidence only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mission-7c-gitleaks-redacted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gitleaks-evidence/
+          if-no-files-found: warn
+          retention-days: 30
