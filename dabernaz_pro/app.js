@@ -295,8 +295,8 @@ const tournaments = [
 function renderTournaments() {
   return `${heading('تورنومنت', 'رقابت‌های ویژه دابرناز را انتخاب کن.', 'TOURNAMENTS')}
   <div class="tournament-subpage-grid">
-    <button class="tournament-subpage-card" data-page="tournamentRoom"><span>🏆</span><b>اتاق تورنومنت</b><small>ظرفیت ۲۰ نفر · رقابت گروهی</small><em>مشاهده اتاق ←</em></button>
-    <button class="tournament-subpage-card" data-page="bingoTournament"><span>🎱</span><b>اتاق بینگو تورنومنت</b><small>ظرفیت ۲۰ نفر · بینگوی رقابتی</small><em>مشاهده اتاق ←</em></button>
+    <button class="tournament-subpage-card" data-page="tournamentRoom"><span>🏆</span><b>اتاق تورنومنت</b><small>ظرفیت نامحدود · رقابت گروهی</small><em>مشاهده اتاق ←</em></button>
+    <button class="tournament-subpage-card" data-page="bingoTournament"><span>🎱</span><b>اتاق بینگو تورنومنت</b><small>ظرفیت نامحدود · بینگوی رقابتی</small><em>مشاهده اتاق ←</em></button>
   </div>
   <p class="muted-note">این بخش در نسخه فعلی نمایشی است؛ زمان‌بندی و ثبت‌نام نهایی باید به سرور متصل شود.</p>`;
 }
@@ -306,7 +306,7 @@ function renderTournamentDetail(bingo=false) {
   const cost = bingo ? 100 : 20;
   const entered = state.joined.includes(id);
   return `${heading(title, 'برای حضور در رقابت، هزینه ورود را با بینگوکوین پرداخت کن.', 'TOURNAMENT ROOM')}
-  <section class="room-panel tournament-room-detail"><div class="tournament-emblem">${bingo ? '🎱' : '🏆'}</div><h2>${title}</h2><p>ظرفیت این اتاق ۲۰ نفر است. با تکمیل ظرفیت، وضعیت اتاق آماده شروع می‌شود.</p><div class="coin-entry-cost"><img class="bingocoin-icon-img" src="./assets/bingocoin.svg" alt="سکه بینگوکوین"><b>${cost.toLocaleString('fa-IR')} بینگوکوین</b><small>هزینه ورود</small></div><div class="wait-stats"><div><b>۲۰ نفر</b><small>ظرفیت این اتاق</small></div><div><b>${state.bingoCoins.toLocaleString('fa-IR')}</b><small>موجودی بینگوکوین تو</small></div><div><b>${entered ? 'ثبت‌نام شد' : 'آماده'}</b><small>وضعیت</small></div></div><button class="btn btn-primary btn-block" data-action="join-tournament" data-id="${id}" data-cost="${cost}" ${entered ? 'disabled' : ''}>${entered ? '✓ قبلاً ثبت‌نام کردی' : `پرداخت ${cost} بینگوکوین و ورود`}</button><small class="room-safe-caption">هزینه فقط یک‌بار از موجودی بینگوکوین کسر می‌شود. ثبت‌نام این نسخه روی همین دستگاه ذخیره می‌شود.</small></section>`;
+  <section class="room-panel tournament-room-detail"><div class="tournament-emblem">${bingo ? '🎱' : '🏆'}</div><h2>${title}</h2><p>ظرفیت این اتاق نامحدود است؛ ثبت‌نام تا زمان شروع مسابقه ادامه دارد.</p><div class="coin-entry-cost"><img class="bingocoin-icon-img" src="./assets/bingocoin.svg" alt="سکه بینگوکوین"><b>${cost.toLocaleString('fa-IR')} بینگوکوین</b><small>هزینه ورود</small></div><div class="wait-stats"><div><b>نامحدود</b><small>ظرفیت اتاق</small></div><div><b>${state.bingoCoins.toLocaleString('fa-IR')}</b><small>موجودی بینگوکوین تو</small></div><div><b>${entered ? 'ثبت‌نام شد' : 'آماده'}</b><small>وضعیت</small></div></div><button class="btn btn-primary btn-block" data-action="join-tournament" data-id="${id}" data-cost="${cost}" ${entered ? 'disabled' : ''}>${entered ? '✓ قبلاً ثبت‌نام کردی' : `پرداخت ${cost} بینگوکوین و ورود`}</button><small class="room-safe-caption">هزینه فقط یک‌بار از موجودی بینگوکوین کسر می‌شود. ثبت‌نام این نسخه روی همین دستگاه ذخیره می‌شود.</small></section>`;
 }
 function renderInvite() {
   const nextMilestone = (Math.floor(state.inviteCount / 5) + 1) * 5;

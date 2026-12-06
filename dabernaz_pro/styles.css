@@ -171,7 +171,7 @@
 
 .room-game-cover{background:radial-gradient(circle at 50% 50%,#c28a31,#4c2f13 55%,#171015 83%)!important}
 
-/* ── Dabernaz room purchase + 20-player queue refresh ── */
+/* ── Dabernaz room purchase + uncapped queue refresh ── */
 .bottom-nav{grid-template-columns:repeat(8,minmax(0,1fr));}
 .nav-item{font-size:7.5px;}
 .purchase-wait-hero{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch;padding:12px;border:1px solid #9d1c2b;border-radius:21px;background:radial-gradient(circle at 15% 50%,#530d18 0,#1a080d 55%,#09090d 100%);box-shadow:0 0 24px #f20c291b,inset 0 0 24px #ee142117;overflow:hidden;}

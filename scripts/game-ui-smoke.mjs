@@ -9,6 +9,8 @@ const api = await readFile(new URL('../functions/api/[[path]].js', import.meta.u
 const legacyGameRoom = await readFile(new URL('../src/pages/GameRoom.jsx', import.meta.url), 'utf8');
 const coreMigration = await readFile(new URL('../migrations/0000_core_schema.sql', import.meta.url), 'utf8');
 const legacyCapacityMigration = await readFile(new URL('../migrations/0005_legacy_game_room_capacity_unbounded.sql', import.meta.url), 'utf8');
+const demoRoomApp = await readFile(new URL('../dabernaz_pro/app.js', import.meta.url), 'utf8');
+const demoPackage = JSON.parse(await readFile(new URL('../dabernaz_pro/package.json', import.meta.url), 'utf8'));
 
 assert.match(app, /rpsMatch\.awaitingNext\s*&&\s*lastRound/,
   'RPS must show the next-round button only while awaiting the player confirmation');
@@ -66,6 +68,12 @@ assert.match(legacyCapacityMigration, /SELECT id,name,entry_fee,NULL,status,crea
   'the v5 migration must preserve legacy room rows but clear obsolete capacity values');
 assert.match(legacyCapacityMigration, /VALUES \(5, 'legacy_game_room_capacity_unbounded'\)/,
   'the additive migration must be recorded as schema version 5');
+assert.match(demoRoomApp, /ظرفیت نامحدود/,
+  'the legacy demo tournament room UI must not reintroduce a fixed 20-player capacity');
+assert.doesNotMatch(demoRoomApp, /ظرفیت ۲۰ نفر|۲۰ نفر.*ظرفیت/,
+  'the legacy demo must not advertise the retired fixed 20-seat rule');
+assert.match(demoPackage.description, /uncapped Daberna rooms/,
+  'the legacy demo package metadata must describe uncapped rooms');
 assert.match(app, /room5000[\s\S]*?room10000[\s\S]*?room20000[\s\S]*?room50000/,
   'all four price-tier room IDs must remain available');
 assert.match(app, /id="homePoints"/,
