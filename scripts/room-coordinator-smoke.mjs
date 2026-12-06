@@ -1264,7 +1264,72 @@ async function main() {
     assert.equal(Number(one(sql).count), 0, "No orphaned " + label + " may exist");
   }
 
-  console.log("Room coordinator integration checks passed: live health, GET read-only, insufficient-balance no-op, atomic room_entry and Outbox-insert rollbacks, same-key retry, post-commit response-loss replay, distinct-key purchase, invalid six-card rejection, injected refund rollback and 10-way reconciliation recovery, one-time refund, idempotent/concurrent purchases, uncapped 25-player concurrency, five-card cap, injected prize rollback and recovery, simultaneous winners, exact 10/75/15 payout splits, round-linked transactions, ledger UPDATE/DELETE protection, Outbox single-claim concurrency, real 30-second crash lease recovery, pending/processing/delivered/dead_letter states, foreign-key enforcement, and no orphaned room records.");
+  // Reconcile every synthetic account, not only the individual scenario fixtures.
+  // User 910030 is deliberately reset by the insufficient-balance and concurrency
+  // fixtures; its final fixture opening balance is therefore 20,000, while all
+  // other synthetic accounts retain the seeded 1,000,000 opening balance.
+  const balanceRows = query(
+    "SELECT u.id,u.balance," +
+    "COALESCE(t.delta,0) AS transaction_delta," +
+    "COALESCE(l.delta,0) AS ledger_delta," +
+    "COALESCE(t.entry_count,0) AS transaction_count," +
+    "COALESCE(l.entry_count,0) AS ledger_count " +
+    "FROM users u " +
+    "LEFT JOIN (SELECT user_id,SUM(amount) AS delta,COUNT(*) AS entry_count FROM transactions " +
+    "WHERE type IN ('room_entry','room_refund','room_prize') GROUP BY user_id) t ON t.user_id=u.id " +
+    "LEFT JOIN (SELECT user_id,SUM(amount) AS delta,COUNT(*) AS entry_count FROM financial_ledger " +
+    "WHERE asset='toman' AND operation IN ('room_purchase','room_refund','room_prize') GROUP BY user_id) l ON l.user_id=u.id " +
+    "WHERE u.id BETWEEN 910001 AND 910064 ORDER BY u.id"
+  );
+  assert.equal(balanceRows.length, 64, "All sixty-four synthetic accounts must be included in the final balance reconciliation");
+  const transactionGroups = query(
+    "SELECT user_id,type,COUNT(*) AS entry_count,SUM(amount) AS delta FROM transactions " +
+    "WHERE user_id BETWEEN 910001 AND 910064 AND type IN ('room_entry','room_refund','room_prize') " +
+    "GROUP BY user_id,type"
+  );
+  const ledgerGroups = query(
+    "SELECT user_id,operation,COUNT(*) AS entry_count,SUM(amount) AS delta FROM financial_ledger " +
+    "WHERE user_id BETWEEN 910001 AND 910064 AND asset='toman' " +
+    "AND operation IN ('room_purchase','room_refund','room_prize') GROUP BY user_id,operation"
+  );
+  const transactionByAccountAndType = new Map(
+    transactionGroups.map((row) => [Number(row.user_id) + ":" + String(row.type), row])
+  );
+  const ledgerByAccountAndType = new Map(
+    ledgerGroups.map((row) => [Number(row.user_id) + ":" + String(row.operation === "room_purchase" ? "room_entry" : row.operation), row])
+  );
+  const ledgerTypeByTransaction = {
+    room_entry: "room_purchase",
+    room_refund: "room_refund",
+    room_prize: "room_prize",
+  };
+  for (const row of balanceRows) {
+    const userId = Number(row.id);
+    const openingBalance = userId === 910030 ? 20_000 : 1_000_000;
+    const expectedBalance = openingBalance + Number(row.transaction_delta || 0);
+    assert.equal(Number(row.balance), expectedBalance,
+      "Account " + userId + " balance must equal opening balance plus all room financial transactions");
+    assert.equal(Number(row.transaction_delta || 0), Number(row.ledger_delta || 0),
+      "Account " + userId + " transaction delta must exactly match its immutable Toman ledger delta");
+    assert.equal(Number(row.transaction_count || 0), Number(row.ledger_count || 0),
+      "Account " + userId + " must have one ledger row for every room financial transaction");
+    for (const transactionType of ["room_entry", "room_refund", "room_prize"]) {
+      const key = userId + ":" + transactionType;
+      const transaction = transactionByAccountAndType.get(key);
+      const ledger = ledgerByAccountAndType.get(userId + ":" + ledgerTypeByTransaction[transactionType]);
+      const transactionCount = Number(transaction?.entry_count || 0);
+      const ledgerCount = Number(ledger?.entry_count || 0);
+      const transactionDelta = Number(transaction?.delta || 0);
+      const ledgerDelta = Number(ledger?.delta || 0);
+      assert.equal(ledgerCount, transactionCount,
+        "Account " + userId + " " + transactionType + " transaction/ledger entry counts must match");
+      assert.equal(ledgerDelta, transactionDelta,
+        "Account " + userId + " " + transactionType + " transaction/ledger amounts must match");
+    }
+  }
+
+  console.log("Account-level financial reconciliation passed: all 64 synthetic accounts match opening balance plus purchases, refunds and prizes; every room transaction matches its immutable Toman ledger entry.");
+  console.log("Room coordinator integration checks passed: live health, GET read-only, insufficient-balance no-op, atomic room_entry and Outbox-insert rollbacks, same-key retry, post-commit response-loss replay, distinct-key purchase, invalid six-card rejection, injected refund rollback and 10-way reconciliation recovery, one-time refund, idempotent/concurrent purchases, uncapped 25-player concurrency, five-card cap, injected prize rollback and recovery, simultaneous winners, exact 10/75/15 payout splits, round-linked transactions, ledger UPDATE/DELETE protection, Outbox single-claim concurrency, real 30-second crash lease recovery, pending/processing/delivered/dead_letter states, foreign-key enforcement, no orphaned room records, and 64-account balance/ledger reconciliation.");
 }
 
 try {
